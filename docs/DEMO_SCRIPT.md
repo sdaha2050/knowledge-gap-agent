@@ -1,6 +1,6 @@
 # Demo Script: Knowledge Gap Agent
 
-**Length:** about 5 minutes (with an optional 3-minute deep dive)
+**Length:** about 7 minutes (with an optional 3-minute deep dive)
 **Audience:** product leadership, investigation ops managers, engineering
 **Goal:** show that recurring investigator questions can be answered instantly and safely, and that the system gets smarter every time an SME answers once.
 
@@ -72,18 +72,20 @@
 > "Here's where it gets interesting. When the system doesn't know, it doesn't guess. It logs a knowledge gap. The gap detector groups similar questions together. This cluster has been asked three times by different investigators, so it crossed the threshold and was **escalated** to the policy SME.
 > And the SME doesn't start from a blank page. The **Curator** agent already drafted an SOP from the questions and the closest existing policies."
 
-**Point out:** the `est_hours_saved` figure (count × 4h average SIM wait).
+**Point out:** the `est_hours_saved` figure (count × 4h average SIM wait), and the **owner chip** on each gap: a named owner and team (e.g. VAT → Elena Petrova, Tax Compliance Policy) with an SLA countdown. The demo clock runs 60× fast (1 real minute = 1 SLA hour), so the VAT gap (6h SLA) turns **OVERDUE** in red after ~6 minutes.
 
 ---
 
 ## Act 5: The learning loop (3:15 to 4:30)
 
-**Click:** **Resolve** on the escalated cluster. Edit or accept the drafted SOP as the SME and submit.
+**Click:** **Resolve as owner** on the escalated *AI generated images* cluster. The form is prefilled with an example SME answer and **Resolved by = the owner**. Click **Publish & verify**.
 
-**On screen:** the cluster turns **resolved**, a new KB article appears with source `sme_learned`, and the pending questions in the cluster get re-answered.
+**On screen:** the cluster turns **PEER REVIEW**, a new KB article appears as `provisional`, the pending questions are re-answered (labelled "[Provisional SOP — pending peer review]"), and a mini checklist shows 5 checks passed and 1 pending.
 
 **Say:**
-> "The SME answers once. The Curator adds that answer to the knowledge base, rebuilds the index, and goes back and answers every investigator who was waiting on it."
+> "The SME answers once. The Curator adds that answer to the knowledge base, rebuilds the index, and goes back and answers every investigator who was waiting on it. But we don't trust it blindly: the Verifier agent already ran five checks, and the answer stays provisional until a second person signs off."
+
+**Click:** **Approve as peer reviewer** with the reviewer name set to the owner's name (e.g. *Priya Nair*) → the error "Two-person rule…" appears. Change it to the backup (*Ben Carter*, prefilled by default) and approve → **RESOLVED**, verification 100%.
 
 **Paste:** a question similar to the cluster's samples.
 
@@ -92,7 +94,21 @@
 
 ---
 
-## Act 6: Evals and business value (4:30 to 5:00)
+## Act 6: Analysis tab (4:30 to 6:30)
+
+**Click:** **📊 Analysis ↓** in the header (or the **Analysis** tab at the bottom).
+
+**Say, section by section:**
+1. **Top asked topics.** "These are the questions investigators actually ask, grouped into topics. Green is answered, purple is a knowledge gap. AI-generated images was purple a minute ago; now it's green and the top SOP is the one we just learned."
+2. **Knowledge gap questions.** "Every question still waiting on a human: who asked, which case, which gap cluster, and who owns the answer. Filter by owner or show only overdue."
+3. **Gap ownership & SLA.** "Each gap is routed to a named owner by keyword rules or category. We track their open gaps, overdue, average time to answer and on-time rate. Red means past SLA."
+4. **How we know a filled gap is correct.** Walk the six checks, then the verification cards: "Guardrail scan, policy conflict check against existing SOPs, re-answer test, held-out paraphrase probes, two-person peer review, and monitoring after go-live."
+   - **Optional (30s):** resolve the *VAT* gap and click the **risky answer** link ("ban permanently on the first offense"). The card shows **At risk**: the policy conflict check names SOP-ENF-002/ENF-001 and the paraphrase probes fail. **Reject** it as the backup reviewer → the article is withdrawn and the gap is **reopened** for the same owner with a fresh SLA.
+5. **Investigator feedback.** "Investigators rate answers with 👍/👎 in the trace panel. If a learned SOP collects 👎 (2 or more, and at least 40% of its votes), or the topic keeps producing new gaps, the gap reopens automatically."
+
+---
+
+## Act 7: Evals and business value (6:30 to 7:00)
 
 **Click:** the **Evals** tab.
 
@@ -112,6 +128,7 @@
 | Streaming | Browser devtools → Network → `/api/stream` | Server-Sent Events: `agent_step` events drive the live trace |
 | Retrieval | `backend/app/agents/` retriever | TF-IDF with no setup. The interface is ready for a vector DB swap. |
 | LLM optional | `/api/health` → `llm: false` | Works offline with deterministic output. Set `ANTHROPIC_API_KEY` to use Claude for drafting. |
+| Verifier | `backend/app/verification.py`, `agents/verifier.py` | Six checks; probes run the pipeline as a dry run with the original questions held out |
 | Evals in CI | `.github/workflows/ci.yml` | `python -m app.evals_runner` runs the golden set and fails the build on a quality drop |
 | Deploy | `render.yaml` | One Docker service, health check, auto-deploy on push |
 
@@ -123,7 +140,9 @@
 |---|---|
 | "What if the model hallucinates a policy?" | Answers must cite retrieved SOPs, the groundedness eval checks that the answer is supported by those SOPs, and low-confidence answers become gaps, not guesses. |
 | "Can it take enforcement actions itself?" | No. It advises. Irreversible actions below 0.75 confidence always go to a human, and the system never acts on accounts. |
-| "Who controls what goes into the KB?" | Only SMEs, through the resolve flow. The Curator drafts, and a human approves. |
+| "Who controls what goes into the KB?" | Only the named gap owner, through the resolve flow, and a second person must approve (two-person rule). Until then the article is provisional and labelled in answers. |
+| "How do you know a filled gap is correct?" | Six checks: guardrail scan, policy conflict check, re-answer test, held-out paraphrase probes, peer review, and post-resolution monitoring + investigator feedback (auto-reopen). See the Analysis tab. |
+| "Who answers a gap, and what if they're slow?" | Owner routing by keyword/category with a backup and SLA; overdue gaps are red in the Gaps panel and in owner scorecards. |
 | "How does it scale?" | Swap TF-IDF for embeddings and a vector DB, move state to Postgres, and integrate with SIM/Jira. All of this is on the roadmap. |
 | "How do you know it's working?" | Online evals on every answer, an offline golden set in CI, and business KPIs: gap rate, answered rate, hours saved. |
 

@@ -82,9 +82,10 @@ class CuratorAgent(BaseAgent):
             return self.step("No KB change needed", message=memo)
         closest = [a.id for a, _ in bb.retrieved[:2]]
         c.proposed_sop = await draft_proposal(c, closest)
-        memo = self.handoff(bb, f"Drafted '{c.proposed_sop.title}' and routed {c.id} to the SME queue.")
+        who = f"{c.owner.name} ({c.owner.team})" if c.owner else "the SME queue"
+        memo = self.handoff(bb, f"Drafted '{c.proposed_sop.title}' and routed {c.id} to {who}.")
         return self.step(
-            f"Escalated {c.id} to SME with proposed SOP draft",
+            f"Escalated {c.id} to {c.owner.name if c.owner else 'SME'} with proposed SOP draft",
             status="warn",
             cluster_id=c.id,
             proposed_title=c.proposed_sop.title,

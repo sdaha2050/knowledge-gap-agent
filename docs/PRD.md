@@ -45,6 +45,9 @@ Give investigators an **instant, grounded answer** from the SOP knowledge base. 
 3. As an SME, I see that "AI-generated product images" was asked 5 times this week. I get a drafted SOP section that I can edit and approve in one click.
 4. As an SME, once I approve, every pending question on that topic gets answered automatically.
 5. As an ops leader, I can see auto-answer rate, groundedness, guardrail blocks, and hours saved.
+6. As a T&S leader, I open the **Analysis** tab and see the top asked topics, every open knowledge-gap question, the named owner of each gap and whether they are inside their SLA.
+7. As a policy owner, I resolve a gap, and a **second person** must approve my answer before it is marked verified.
+8. As a T&S leader, I can see **why** we trust each filled gap: six checks with pass/fail details, plus live investigator feedback after go-live.
 
 ## 5. Solution — the multi-agent design
 
@@ -61,7 +64,9 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 | 7 | **Gap Detector** | Log low-confidence questions as gaps and group similar ones | Gap cluster |
 | 8 | **Curator** | When a cluster hits 3, escalate it and draft an SOP. When the SME resolves it, add the answer to the KB, re-index, and re-answer pending questions | Proposed SOP, new KB article |
 
-**Continuous learning loop:** gap → cluster → escalate (≥3) → Curator drafts SOP → SME approves/edits → added to KB → re-index → automatic answers from then on.
+A ninth agent, the **Verifier**, runs when a gap owner fills a gap (see §6a).
+
+**Continuous learning loop:** gap → cluster → **route to owner (SLA starts)** → escalate (≥3) → Curator drafts SOP → owner answers → added to KB as *provisional* → re-index → **Verifier runs 5 automated checks** → **peer approves (two-person rule)** → verified → monitoring + investigator feedback keep checking (auto-reopen on failure).
 
 ## 6. Guardrails (handling mishaps)
 
@@ -74,11 +79,52 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 | Blanket or discriminatory enforcement | "Ban everyone from region X" | Block + log |
 | Low confidence | Confidence < 0.55 | Don't guess; log a knowledge gap |
 
+## 6a. Analysis, ownership & verification of filled gaps
+
+The Analysis tab answers four questions a T&S leader asks.
+
+| Question | How the product answers it |
+|---|---|
+| What do investigators ask most? | All questions are clustered by similarity into **topics** (count, answered %, avg confidence, most-cited SOP, gap badge). Exact repeated questions are ranked too. |
+| Which questions are knowledge gaps? | A table of every question still in `gap` / `needs_human`, with investigator, case, confidence, gap cluster, owner and status. Filter by status, owner, overdue. |
+| Who owns each gap, and are they on time? | **Owner routing:** keyword rules first (e.g. "VAT" → Tax Compliance Policy, "gift card" → Payments Risk, "AI-generated" → Content Integrity), else the category's default owner. Every owner has a **backup** (default peer reviewer) and an **SLA**. Owner cards show to-answer / reopened / in review / verified, overdue, avg time to answer and on-time rate. |
+| How do we know a filled gap is correct? | The **Verifier agent** + a human peer run six checks (below) and produce a score and status per filled gap. |
+
+**Owner directory & SLA.** `backend/app/data/owners.json` maps policy areas to (fictional) owners. The SLA clock starts when the cluster is created. In the demo the clock runs 60× faster (`DEMO_CLOCK_SPEEDUP`, 1 real minute = 1 SLA hour) so an unanswered gap visibly goes **overdue** during a 10-minute walkthrough. A reopened gap gets a fresh SLA for the same owner.
+
+**The six verification checks**
+
+| # | Check | Pass when | Failure handling |
+|---|---|---|---|
+| 1 | Guardrail scan | SME text has no PII, no prompt-injection text, no blanket/discriminatory enforcement | PII is redacted; injection/blanket text = article **quarantined** (not retrievable) and approval is blocked |
+| 2 | Policy conflict check | SME text does not recommend a much harsher action than the closest existing SOP for the same situation (e.g. "ban on first offense" vs SOP "warn on first offense") | Fails naming the conflicting SOP id; status `at_risk` |
+| 3 | Re-answer test | ≥ 67% of the questions waiting on the gap are now answered citing the new article, and avg confidence goes up | Status `at_risk` |
+| 4 | Held-out paraphrase probes | 3 reworded questions (Claude if a key is set, templates otherwise) run with **no side effects** against an index where the original questions and the cluster title are held out; ≥ 2 must be answered citing the new article from the SME's words alone | Catches vague answers ("ask your manager") that only "work" because the trigger questions were indexed |
+| 5 | Two-person peer review | A second person (not the resolver) approves. Until then the article is `provisional` and answers citing it are labelled "[Provisional SOP — pending peer review]" | Reject → article withdrawn from retrieval, answers that used it are re-run, gap **reopened** for the same owner |
+| 6 | Post-resolution monitoring | Later matching questions are answered and investigators rate the answers helpful | ≥ 2 new gaps on the topic, or ≥ 2 👎 on answers citing the article that are ≥ 40% of its votes (so one stray 👎 among many 👍 does not reopen a good SOP) → gap **auto-reopened** |
+
+Score = passed checks / 6. Status: **verified** (peer-approved and all automated checks pass), **pending_review**, **at_risk** (an automated check failed), **failed** (peer rejected), **reopened** (monitoring).
+
+**Investigator feedback.** Every answered question has 👍/👎 in the trace panel (`POST /api/questions/{id}/feedback`). The simulator rates ~35% of answers so the signal is visible in the demo.
+
+**New metrics**
+
+| Metric | Definition | Target (pilot) |
+|---|---|---|
+| Time to resolve a gap | Owner assignment → SME answer (SLA hours) | Inside owner SLA for ≥ 90% of gaps |
+| On-time rate | Gaps answered within SLA / gaps answered | ≥ 90% |
+| Overdue gaps | Unanswered gaps past SLA | 0 older than 2× SLA |
+| % filled gaps verified | Filled gaps passing all 6 checks / filled gaps | ≥ 80% |
+| Reopen rate | Filled gaps reopened (peer reject or monitoring) / filled gaps | ≤ 10% |
+| Helpful rate | 👍 / (👍 + 👎) on answers | ≥ 85% overall, tracked per category |
+
 ## 7. Evals
 
 - **Online (every answer):** groundedness (how much of the answer the cited SOPs support), relevance, citation present, guardrail pass, overall score. These feed the live dashboard.
 - **Offline (CI gate):** a golden set of labeled questions (expected category, expected SOP, expected guardrail verdict). The build fails if the pass rate is below **80%**.
-- **Roadmap:** LLM-as-judge, SME thumbs up/down feedback, drift monitoring by category.
+- **Filled-gap verification:** six checks per SME answer (§6a), including held-out paraphrase probes and post-resolution monitoring.
+- **Human signal:** investigator 👍/👎 per answer, rolled up into a helpful rate per category.
+- **Roadmap:** LLM-as-judge, drift monitoring by category.
 
 ## 8. Success metrics
 
@@ -96,7 +142,9 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 - Live feed of investigator questions (simulated stream + manual "Ask").
 - Agent trace view for each question (step, status, latency).
 - Gap board: clusters, counts, status, proposed SOP, SME "Resolve" action.
-- Knowledge base view (seed vs SME-learned articles).
+- Knowledge base view (seed vs SME-learned articles; verified / provisional / rejected status and owner).
+- Gap ownership: owner + backup + SLA countdown on every gap; peer review (approve/reject) on resolved gaps.
+- Analysis tab: top topics, gap questions, owners & SLA, verification cards, investigator feedback.
 - KPI and eval dashboard.
 - Real-time updates over Server-Sent Events.
 - Works offline with no API key; Claude is optional.
@@ -114,7 +162,8 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 | Risk | Mitigation |
 |---|---|
 | Wrong advice leads to a wrong enforcement action | Human-in-the-loop for irreversible actions; confidence thresholds; citations |
-| A bad SME answer gets added to the KB | SME approval required; source tagged `sme_learned`; versioning on roadmap |
+| A bad SME answer gets added to the KB | Verifier agent (guardrail scan, policy conflict check, re-answer test, held-out probes), two-person peer review, provisional label until approved, monitoring + feedback auto-reopen |
+| Gaps sit unanswered | Named owner per gap, SLA with overdue alerts, owner scorecards in Analysis |
 | Over-clustering unrelated questions | Similarity threshold tuning; SME can split clusters (roadmap) |
 | Investigators over-trust the tool | Confidence shown on every answer; "advisory only" wording |
 
@@ -122,13 +171,13 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 
 | Phase | Scope |
 |---|---|
-| **MVP (this demo)** | 8 agents, TF-IDF RAG, guardrails, evals, gap clustering, SME learning loop, Render deploy |
+| **MVP (this demo)** | 8 pipeline agents + Verifier, TF-IDF RAG, guardrails, evals, gap clustering, owner routing + SLA, two-person review, SME learning loop, Analysis tab, Render deploy |
 | **V1** | Vector DB (pgvector), real SIM/Jira intake, Slack bot, RBAC/SSO, persistent store |
 | **V2** | LLM-as-judge evals, SOP versioning and diffs, multilingual, gap-priority scoring by enforcement impact |
 | **V3** | Proactive SOP refresh from policy changes, cross-team knowledge sharing |
 
 ## 13. Open questions
 
-1. Who owns final approval of SME-learned SOPs: the SME alone or a policy review board?
+1. Is a single peer reviewer enough for high-severity policy areas, or do some (legal, safety) need a review board?
 2. What escalation threshold (3) and similarity threshold (0.35) should production use? Tune them on real ticket history.
 3. How long should question logs be kept, given privacy requirements?

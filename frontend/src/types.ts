@@ -42,7 +42,34 @@ export type Question = {
   };
   gap_cluster_id?: string;
   trace: AgentStep[];
+  feedback?: { helpful_votes: number; unhelpful_votes: number; notes?: string[] };
 };
+
+export type Owner = { name: string; team: string; backup: string; sla_hours: number; routed_by?: string };
+
+export type CheckState = "pass" | "fail" | "pending";
+export type VerificationCheck = { name: string; passed: boolean; state: CheckState; detail: string };
+export type VerificationStatus = "verified" | "pending_review" | "at_risk" | "failed" | "reopened";
+export type Probe = { text: string; answered: boolean; cites_article: boolean; confidence: number };
+export type Monitoring = { later_questions: number; answered: number; regaps: number; helpful_votes: number; unhelpful_votes: number };
+
+export type Verification = {
+  status: VerificationStatus;
+  score: number;
+  checks: VerificationCheck[];
+  article_id?: string | null;
+  resolved_by?: string | null;
+  reviewer?: string | null;
+  review_note?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  coverage: { pending?: number; answered_citing?: number; conf_before?: number | null; conf_after?: number | null };
+  probes: Probe[];
+  conflicts: string[];
+  monitoring: Monitoring;
+};
+
+export type GapStatus = "open" | "escalated" | "pending_review" | "resolved" | "reopened";
 
 export type GapCluster = {
   id: string;
@@ -50,13 +77,24 @@ export type GapCluster = {
   category: string;
   question_ids: string[];
   count: number;
-  status: "open" | "escalated" | "resolved";
+  status: GapStatus;
   first_seen: string;
   last_seen: string;
   sample_questions: string[];
   proposed_sop?: { title: string; body: string };
   resolution?: string;
   est_hours_saved: number; // count * 4h avg SIM wait
+  owner?: Owner | null;
+  assigned_at?: string | null;
+  sla_due?: string | null;
+  overdue?: boolean;
+  sla_remaining_hours?: number | null; // demo-clock hours, negative = overdue
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  time_to_resolve_hours?: number | null;
+  reopened_count?: number;
+  article_id?: string | null;
+  verification?: Verification | null;
 };
 
 export type KBArticle = {
@@ -66,6 +104,9 @@ export type KBArticle = {
   body: string;
   source: "seed" | "sme_learned";
   created_at: string;
+  status?: "verified" | "provisional" | "rejected";
+  owner?: string | null;
+  quarantined?: boolean;
 };
 
 export type EvalSummary = {
@@ -82,7 +123,55 @@ export type EvalSummary = {
 
 export type Health = { status: "ok"; llm: boolean };
 export type SimulatorStatus = { running: boolean; interval_sec: number; generated: number };
-export type ResolveResponse = { cluster: GapCluster; article: KBArticle; reanswered: Question[] };
+export type ResolveResponse = { cluster: GapCluster; article: KBArticle; reanswered: Question[]; trace?: AgentStep[] };
+export type ReviewResponse = { cluster: GapCluster; article: KBArticle };
+
+// ---- GET /api/analysis ----
+export type TopSop = { id: string; title: string; count: number } | null;
+export type Topic = {
+  id: string; label: string; count: number; category: string;
+  answered_rate: number; gap_rate: number; avg_confidence: number; top_sop: TopSop;
+  sample_questions: string[]; is_gap: boolean;
+  gap_cluster_id?: string | null; gap_status?: GapStatus | null; owner?: { name: string; team: string } | null;
+};
+export type TopQuestion = {
+  text: string; count: number; category: string; latest_status: QuestionStatus; last_asked: string;
+  answered_rate: number; gap_rate: number; avg_confidence: number; top_sop: TopSop;
+};
+export type GapQuestion = {
+  id: string; text: string; investigator: string; case_id: string; created_at: string; category: string;
+  status: QuestionStatus; confidence?: number | null; cluster_id?: string | null; cluster_label?: string | null;
+  cluster_status?: GapStatus | null; owner?: string | null; owner_team?: string | null; overdue: boolean;
+};
+export type OwnerStats = {
+  name: string; team: string; backup: string; sla_hours: number; clusters: number;
+  open: number; escalated: number; pending_review: number; resolved: number; reopened: number; overdue: number;
+  waiting_questions: number; est_hours_saved: number; avg_time_to_resolve_hours: number | null; on_time_rate: number | null;
+};
+export type VerificationRow = {
+  cluster_id: string; label: string; cluster_status: GapStatus; owner?: string | null; owner_team?: string | null;
+  resolved_by?: string | null; reviewer?: string | null; article_id?: string | null;
+  status: VerificationStatus; score: number; checks: VerificationCheck[];
+  time_to_resolve_hours?: number | null; reopened_count: number;
+  coverage: Verification["coverage"]; probes: Probe[]; monitoring: Monitoring; conflicts: string[];
+};
+export type FeedbackStats = {
+  helpful: number; unhelpful: number; rated_questions: number; helpful_rate: number;
+  by_category: Record<string, { helpful: number; unhelpful: number; helpful_rate: number }>;
+};
+export type Analysis = {
+  summary: {
+    questions: number; distinct_questions: number; gap_questions: number; open_gaps: number; overdue_gaps: number;
+    avg_time_to_resolve_hours: number | null; helpful_rate: number; filled: number; verified: number;
+    pct_verified: number; reopen_rate: number;
+  };
+  top_topics: Topic[];
+  top_questions: TopQuestion[];
+  gap_questions: GapQuestion[];
+  owners: OwnerStats[];
+  verification: VerificationRow[];
+  feedback: FeedbackStats;
+};
 
 export type AgentStepEvent = { question_id: string; step: AgentStep };
 

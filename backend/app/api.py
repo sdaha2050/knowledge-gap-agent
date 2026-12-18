@@ -10,11 +10,12 @@ from fastapi.responses import StreamingResponse
 from .bus import bus
 from .evals import summarize
 from .llm import llm_enabled
+from .analysis import build_analysis
 from .models import (
-    AskRequest, EvalSummary, GapCluster, KBArticle, Question, ResolveRequest,
-    ResolveResponse, SimStartRequest,
+    AskRequest, EvalSummary, FeedbackRequest, GapCluster, KBArticle, Question, ResolveRequest,
+    ResolveResponse, ReviewRequest, ReviewResponse, SimStartRequest,
 )
-from .orchestrator import orchestrator
+from .orchestrator import ConflictError, ReviewError, orchestrator
 from .simulator import simulator
 from .store import store
 
@@ -45,10 +46,42 @@ def list_gaps() -> List[GapCluster]:
 @router.post("/gaps/{cluster_id}/resolve", response_model=ResolveResponse)
 async def resolve_gap(cluster_id: str, req: ResolveRequest) -> ResolveResponse:
     try:
-        cluster, article, reanswered = await orchestrator.resolve_gap(cluster_id, req.answer, req.title)
+        cluster, article, reanswered, trace = await orchestrator.resolve_gap(
+            cluster_id, req.answer, req.title, req.resolved_by
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail=f"gap cluster {cluster_id} not found")
-    return ResolveResponse(cluster=cluster, article=article, reanswered=reanswered)
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return ResolveResponse(cluster=cluster, article=article, reanswered=reanswered, trace=trace)
+
+
+@router.post("/gaps/{cluster_id}/review", response_model=ReviewResponse)
+async def review_gap(cluster_id: str, req: ReviewRequest) -> ReviewResponse:
+    """Two-person rule: a second person approves or rejects the SME answer."""
+    try:
+        cluster, article = await orchestrator.review_gap(cluster_id, req.reviewer, req.approve, req.note)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"gap cluster {cluster_id} not found")
+    except ReviewError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return ReviewResponse(cluster=cluster, article=article)
+
+
+@router.post("/questions/{question_id}/feedback", response_model=Question)
+def question_feedback(question_id: str, req: FeedbackRequest) -> Question:
+    try:
+        return orchestrator.feedback(question_id, req.helpful, req.note)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"question {question_id} not found")
+
+
+@router.get("/analysis")
+def analysis() -> dict:
+    """Top topics, gap questions, owners/SLA, verification of filled gaps, feedback."""
+    return build_analysis(store)
 
 
 @router.get("/kb", response_model=List[KBArticle])

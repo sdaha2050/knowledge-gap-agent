@@ -37,6 +37,7 @@ _NEGATION = re.compile(r"\b(not|never|no|don't|do not)\b(\W+\w+){0,5}\W*$", re.I
 
 
 TRIGGER_MARKER = "Applies to questions like:"
+PROVISIONAL_PREFIX = "[Provisional SOP — pending peer review]"
 
 
 def _sentences(body: str) -> List[str]:
@@ -151,6 +152,10 @@ class DrafterAgent(BaseAgent):
 
         if action:
             answer += f"\nRecommended action: {action}."
+        provisional = top.status == "provisional"
+        if provisional:
+            # Two-person rule: an SME answer not yet peer-reviewed is served, but labelled.
+            answer = f"{PROVISIONAL_PREFIX} {answer}"
         bb.answer, bb.cited_ids, bb.recommended_action = answer, cited, action
         bb.question.citations = [
             Citation(id=a.id, title=a.title, score=round(s, 3)) for a, s in bb.retrieved if a.id in cited
@@ -165,5 +170,6 @@ class DrafterAgent(BaseAgent):
             coverage=coverage,
             recommended_action=action,
             llm=used_llm,
+            provisional=provisional,
             message=memo,
         )

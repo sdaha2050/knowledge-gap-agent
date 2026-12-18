@@ -19,7 +19,7 @@ from .text import content_tokens
 SIM_WAIT_HOURS = 4.0  # avg hours an investigator waits on a SIM ticket
 
 _BOILERPLATE = re.compile(
-    r"\[DRAFT - pending human review\]|Per SOP-[A-Z]+-\d+|Also see SOP-[A-Z]+-\d+|Recommended action:.*",
+    r"\[DRAFT - pending human review\]|\[Provisional SOP[^\]]*\]|Per SOP-[A-Z]+-\d+|Also see SOP-[A-Z]+-\d+|Recommended action:.*",
     re.I,
 )
 

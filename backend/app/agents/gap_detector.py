@@ -13,7 +13,8 @@ from typing import List
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
 
-from ..models import GapCluster, now_iso
+from .. import owners, verification
+from ..models import UNRESOLVED_STATUSES, GapCluster, now_iso
 from ..evals import SIM_WAIT_HOURS
 from ..text import GENERIC_TERMS, STOP, SYNONYMS, cluster_tokens, stem, words
 from .base import BaseAgent, Blackboard
@@ -49,9 +50,17 @@ def make_label(texts: List[str], n: int = 3) -> str:
     return " ".join(display[k] for k in top) if top else "uncategorized"
 
 
-def best_cluster(text: str, clusters: List[GapCluster], member_texts: dict) -> tuple:
-    """Return (cluster, similarity) of the most similar open/escalated cluster."""
-    candidates = [c for c in clusters if c.status in ("open", "escalated")]
+MONITORED_STATUSES = ("resolved", "pending_review")
+
+
+def is_gap_condition(bb: Blackboard) -> bool:
+    """Single definition of 'knowledge gap' (also used by the Verifier's dry-run probes)."""
+    return bb.verdict != "block" and (bb.abstained or bb.confidence < GAP_CONFIDENCE or bb.verdict == "needs_human")
+
+
+def best_cluster(text: str, clusters: List[GapCluster], member_texts: dict, statuses=UNRESOLVED_STATUSES) -> tuple:
+    """Return (cluster, similarity) of the most similar cluster whose status is in `statuses`."""
+    candidates = [c for c in clusters if c.status in statuses]
     docs = [text]
     owners = []
     for c in candidates:
@@ -78,7 +87,7 @@ class GapDetectorAgent(BaseAgent):
     next_agent = "CuratorAgent"
 
     async def run(self, bb: Blackboard):
-        is_gap = bb.verdict != "block" and (bb.abstained or bb.confidence < GAP_CONFIDENCE or bb.verdict == "needs_human")
+        is_gap = is_gap_condition(bb)
         bb.is_gap = is_gap
         if not is_gap:
             memo = self.handoff(bb, "Not a gap - KB covered it.")
@@ -98,6 +107,28 @@ class GapDetectorAgent(BaseAgent):
         }
         cluster, sim = best_cluster(q.text, list(store.gaps.values()), member_texts)
         ts = now_iso()
+
+        # Post-resolution monitoring: a NEW gap that looks like an already-filled
+        # gap is evidence the SME answer does not cover the topic.
+        done_c, done_sim = best_cluster(q.text, list(store.gaps.values()), member_texts, MONITORED_STATUSES)
+        if done_c is not None and done_sim >= SIM_THRESHOLD and done_sim >= sim:
+            done_c.question_ids.append(q.id)
+            done_c.count = len(done_c.question_ids)
+            done_c.last_seen = ts
+            done_c.est_hours_saved = round(done_c.count * SIM_WAIT_HOURS, 1)
+            q.gap_cluster_id = done_c.id
+            reopened = verification.record_regap(store, done_c)
+            bb.cluster, bb.cluster_changed = done_c, True
+            note = f"Gap matches already-filled {done_c.id} (sim {done_sim:.2f}) - flagged to the Verifier's monitoring."
+            if reopened:
+                note += f" {done_c.id} REOPENED for {done_c.owner.name if done_c.owner else 'owner'}."
+            memo = self.handoff(bb, note)
+            return self.step(
+                f"Gap after resolution: matches {done_c.id} (sim {done_sim:.2f})" + (" -> REOPENED" if reopened else " -> monitoring"),
+                status="warn", cluster_id=done_c.id, similarity=round(done_sim, 3), regap=True,
+                reopened=reopened, message=memo,
+            )
+
         if cluster is not None and sim >= SIM_THRESHOLD:
             cluster.question_ids.append(q.id)
             cluster.last_seen = ts
@@ -117,6 +148,9 @@ class GapDetectorAgent(BaseAgent):
         cats = Counter(store.questions[qid].category for qid in cluster.question_ids if qid in store.questions)
         cluster.category = cats.most_common(1)[0][0] if cats else q.category
         cluster.est_hours_saved = round(cluster.count * SIM_WAIT_HOURS, 1)
+        # Route to an owner (re-routed while still open: more questions = better signal).
+        if cluster.owner is None or cluster.status == "open":
+            owners.assign_owner(cluster, texts, ts)
 
         if cluster.status == "open" and cluster.count >= ESCALATE_AT:
             cluster.status = "escalated"
@@ -125,7 +159,7 @@ class GapDetectorAgent(BaseAgent):
         q.gap_cluster_id = cluster.id
         bb.cluster, bb.cluster_changed = cluster, True
         verb = f"joined {cluster.id} (sim {sim:.2f})" if joined else f"opened new cluster {cluster.id}"
-        note = f"Gap {verb}; count={cluster.count}."
+        note = f"Gap {verb}; count={cluster.count}; owner {cluster.owner.name} ({cluster.owner.team})."
         if bb.escalated_now:
             note += f" Threshold {ESCALATE_AT} reached - escalating to SME, please draft an SOP."
         memo = self.handoff(bb, note)
@@ -136,5 +170,6 @@ class GapDetectorAgent(BaseAgent):
             similarity=round(sim, 3),
             count=cluster.count,
             escalated=bb.escalated_now,
+            owner=cluster.owner.model_dump() if cluster.owner else None,
             message=memo,
         )

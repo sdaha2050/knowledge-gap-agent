@@ -1,8 +1,11 @@
+import { useState } from "react";
 import type { AgentStep, Question } from "../types";
 import { PIPELINE } from "../types";
 import { AGENT_INFO, STATUS_META, agentKey, catLabel, frac, pct } from "../util";
 
-export function Trace({ q, following }: { q: Question | null; following: boolean }) {
+type Props = { q: Question | null; following: boolean; onFeedback?: (id: string, helpful: boolean) => Promise<void> };
+
+export function Trace({ q, following, onFeedback }: Props) {
   if (!q) {
     return (
       <section className="panel trace">
@@ -72,6 +75,7 @@ export function Trace({ q, following }: { q: Question | null; following: boolean
             <span className="muted small">confidence {pct(q.confidence)}</span>
           </div>
           {q.answer && <div className="answer">{q.answer}</div>}
+          {q.status === "answered" && onFeedback && <FeedbackBar q={q} onFeedback={onFeedback} />}
           <div className="result-grid">
             <div>
               <h4>Citations</h4>
@@ -117,6 +121,22 @@ function Meter({ label, v }: { label: string; v: number }) {
     <div className="meter">
       <div className="meter-label">{label} <b>{Math.round(f * 100)}%</b></div>
       <div className="meter-track"><div className="meter-fill" style={{ width: `${f * 100}%` }} /></div>
+    </div>
+  );
+}
+
+function FeedbackBar({ q, onFeedback }: { q: Question; onFeedback: (id: string, helpful: boolean) => Promise<void> }) {
+  const [sent, setSent] = useState<string | null>(null);
+  const fb = q.feedback || { helpful_votes: 0, unhelpful_votes: 0 };
+  const vote = async (helpful: boolean) => {
+    try { await onFeedback(q.id, helpful); setSent(q.id); } catch { /* toast handled by parent */ }
+  };
+  return (
+    <div className="feedback-bar">
+      <span className="muted small">Was this answer helpful for your case?</span>
+      <button className="btn btn-sm fb-up" onClick={() => void vote(true)} aria-label="Helpful">👍 {fb.helpful_votes}</button>
+      <button className="btn btn-sm fb-down" onClick={() => void vote(false)} aria-label="Not helpful">👎 {fb.unhelpful_votes}</button>
+      {sent === q.id && <span className="small fb-thanks">Thanks — feedback feeds post-resolution monitoring.</span>}
     </div>
   );
 }

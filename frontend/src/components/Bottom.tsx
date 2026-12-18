@@ -1,22 +1,28 @@
 import { useState } from "react";
 import type { EvalSummary, KBArticle, Question } from "../types";
 import { catLabel, frac, timeAgo } from "../util";
+import { Analysis } from "./Analysis";
 
-type Props = { kb: KBArticle[]; evals: EvalSummary | null; questions: Question[]; highlightKb: string | null };
+type Props = { kb: KBArticle[]; evals: EvalSummary | null; questions: Question[]; highlightKb: string | null; analysisTick: number };
 
-export function Bottom({ kb, evals, questions, highlightKb }: Props) {
-  const [tab, setTab] = useState<"kb" | "evals">("evals");
-  const learned = kb.filter((a) => a.source === "sme_learned").length;
+export function Bottom({ kb, evals, questions, highlightKb, analysisTick }: Props) {
+  const [tab, setTab] = useState<"analysis" | "kb" | "evals">("analysis");
+  const learned = kb.filter((a) => a.source === "sme_learned" && a.status !== "rejected").length;
   return (
-    <section className="panel bottom">
+    <section className={`panel bottom ${tab === "analysis" ? "bottom-analysis" : ""}`} id="analysis">
       <div className="tabs">
-        <button className={tab === "evals" ? "active" : ""} onClick={() => setTab("evals")}>Evals by category</button>
+        <button className={`tab-main ${tab === "analysis" ? "active" : ""}`} onClick={() => setTab("analysis")}>
+          <span className="step-num">4</span> Analysis <span className="tab-sub">top questions · gaps · owners · verification</span>
+        </button>
+        <button className={tab === "evals" ? "active" : ""} onClick={() => setTab("evals")}>Evals</button>
         <button className={tab === "kb" ? "active" : ""} onClick={() => setTab("kb")}>
           Knowledge Base <span className="tab-count">{kb.length}</span>
           {learned > 0 && <span className="tab-count learned">+{learned} learned</span>}
         </button>
       </div>
-      {tab === "kb" ? <KbList kb={kb} highlight={highlightKb} /> : <EvalCharts evals={evals} questions={questions} />}
+      {tab === "analysis" && <Analysis tick={analysisTick} />}
+      {tab === "kb" && <KbList kb={kb} highlight={highlightKb} />}
+      {tab === "evals" && <EvalCharts evals={evals} questions={questions} />}
     </section>
   );
 }
@@ -27,13 +33,16 @@ function KbList({ kb, highlight }: { kb: KBArticle[]; highlight: string | null }
   return (
     <div className="kb-grid">
       {sorted.map((a) => (
-        <div key={a.id} className={`kb-card ${a.source === "sme_learned" ? "kb-learned" : ""} ${a.id === highlight ? "flash" : ""}`}>
+        <div key={a.id} className={`kb-card ${a.source === "sme_learned" ? "kb-learned" : ""} ${a.status === "rejected" ? "kb-rejected" : ""} ${a.status === "provisional" ? "kb-provisional" : ""} ${a.id === highlight ? "flash" : ""}`}>
           <div className="kb-top">
             <span className="sop-id">{a.id}</span>
-            <span className={`src ${a.source === "sme_learned" ? "src-learned" : "src-seed"}`}>{a.source === "sme_learned" ? "SME learned" : "seed"}</span>
+            <span className="kb-badges">
+              <span className={`src ${a.source === "sme_learned" ? "src-learned" : "src-seed"}`}>{a.source === "sme_learned" ? "SME learned" : "seed"}</span>
+              {a.status && <span className={`src kbs-${a.status}`}>{a.status}{a.quarantined ? " · quarantined" : ""}</span>}
+            </span>
           </div>
           <div className="kb-title">{a.title}</div>
-          <div className="muted small">{catLabel(a.category)}{a.source === "sme_learned" ? ` · ${timeAgo(a.created_at)}` : ""}</div>
+          <div className="muted small">{catLabel(a.category)}{a.source === "sme_learned" ? ` · ${timeAgo(a.created_at)}` : ""}{a.owner ? ` · owner ${a.owner}` : ""}</div>
           <div className="kb-body">{a.body}</div>
         </div>
       ))}

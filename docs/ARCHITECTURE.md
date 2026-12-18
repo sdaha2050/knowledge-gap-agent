@@ -16,6 +16,7 @@ flowchart LR
         GapsUI["Gap clusters + SME console"]
         KBUI["Knowledge base"]
         EvalUI["Evals dashboard"]
+        AnUI["Analysis tab<br/>(topics, gaps, owners, verification)"]
     end
 
     Sim["Simulator<br/>(fake investigator questions)"]
@@ -35,6 +36,7 @@ flowchart LR
         A6["6 Evaluator"]
         A7["7 Gap Detector"]
         A8["8 Curator"]
+        A9["9 Verifier<br/>(on resolve)"]
         BB[("Shared blackboard<br/>(question context + trace)")]
     end
 
@@ -65,8 +67,12 @@ flowchart LR
     A7 --> GAP
     A8 --> GAP
     A8 -- "ingest + re-index" --> KB
-    GAP -- "escalation + drafted SOP" --> SME
+    GAP -- "escalation + drafted SOP<br/>routed to owner (SLA)" --> SME
     SME -- "answer" --> GapsUI
+    A8 -- "provisional article" --> A9
+    A9 -- "6 checks + score" --> GAP
+    Peer(("Peer reviewer")) -- "approve / reject" --> GapsUI
+    REST -- "GET /api/analysis" --> AnUI
 ```
 
 **Key design choices**
@@ -159,12 +165,21 @@ flowchart TD
     NEW --> TH
     TH -- no --> WAIT["Stay open<br/>(est. hours lost = count × 4h)"]
     TH -- yes --> ESC["Status = escalated"]
+    NEW --> OWN["Route to owner (owners.json)<br/>keyword rule or category default; SLA starts"]
     ESC --> CUR["Curator drafts proposed SOP<br/>from sample questions + nearest articles"]
-    CUR --> SME["SME / policy owner reviews in UI<br/>and resolves with an answer"]
-    SME --> ING["Curator ingests article into KB<br/>(source = sme_learned)"]
+    CUR --> SME["Gap owner (SME) reviews in UI<br/>and resolves with an answer"]
+    SME --> ING["Curator ingests article into KB<br/>(source = sme_learned, status = provisional)"]
     ING --> RE["Re-index TF-IDF"]
-    RE --> REANS["Re-answer pending questions in cluster<br/>status = resolved"]
-    REANS --> AUTO["Future similar questions<br/>auto-answered"]
+    RE --> REANS["Re-answer pending questions in cluster<br/>status = pending_review"]
+    REANS --> VER["Verifier agent: guardrail scan, policy conflict check,<br/>re-answer test, held-out paraphrase probes"]
+    VER --> PEER{"Peer reviewer<br/>(not the resolver) approves?"}
+    PEER -- approve --> OK["Article verified, gap resolved"]
+    PEER -- reject --> REJ["Article withdrawn from retrieval<br/>gap reopened, fresh SLA"]
+    REJ --> SME
+    OK --> AUTO["Future similar questions<br/>auto-answered"]
+    AUTO --> MON["Monitoring: later matching questions<br/>+ investigator 👍/👎"]
+    MON -- "≥2 new gaps, or ≥2 👎 (≥40% of votes)" --> REOPEN["Auto-reopen gap"]
+    REOPEN --> SME
     AUTO -.-> Q
 ```
 
@@ -182,6 +197,7 @@ flowchart TD
 | 6 | **EvaluatorAgent** | Online eval of every answer | Draft, citations, guardrail verdict | groundedness, relevance, citation_present, guardrail_pass, overall | Feeds the eval store and the `evals` SSE event. The offline golden set runs in CI. |
 | 7 | **GapDetectorAgent** | Find and cluster knowledge gaps | Confidence, verdict, question vector | Gap cluster id; escalation when count ≥ 3 | Gap rate, needs-human rate, and est. hours saved metrics |
 | 8 | **CuratorAgent** | Draft an SOP for escalated clusters and ingest SME answers | Escalated cluster, SME answer | Proposed SOP, new KB article, re-answered questions | Human in the loop: nothing is added to the KB without SME approval |
+| 9 | **VerifierAgent** | Check that a filled gap is correct (runs on `POST /api/gaps/{id}/resolve`, not per question) | SME answer, new provisional article, cluster's waiting questions | `verification` {status, score, checks[]} on the cluster; Verifier steps in the resolve trace and on re-answered questions | Guardrail scan, policy conflict check, re-answer test, held-out paraphrase probes (dry-run, no side effects), two-person peer review (`POST /api/gaps/{id}/review`), post-resolution monitoring + feedback |
 | - | **Orchestrator** | Run the pipeline, time each step, publish events | Question | Final `Question` with full `trace` | Catches errors from any agent and marks that step `warn`/`blocked` |
 
 ## 5. Guardrails (defense in depth)
@@ -191,7 +207,14 @@ flowchart TD
 3. **Irreversible actions:** recommending suspend or ban with confidence < 0.75 always goes to human review.
 4. **Content:** harmful or out-of-policy requests (for example, doxxing a seller) are blocked.
 5. **Output:** a PII leak check runs on the final answer.
-6. **Learning gate:** KB writes happen only after an SME resolves a cluster.
+6. **Learning gate:** KB writes happen only after the gap owner resolves a cluster; the article stays *provisional* (and labelled in answers) until a different person approves it; SME text with injection/blanket-enforcement is quarantined.
+7. **After go-live:** post-resolution monitoring and investigator feedback auto-reopen a filled gap that is not working.
+
+## 5a. Ownership, SLA & the Analysis tab
+
+- `app/owners.py` + `app/data/owners.json`: every new gap cluster is routed to an owner (keyword rule, else category default) with a backup and an SLA; `overdue` and `sla_remaining_hours` are computed fields on `GapCluster`. `app/clock.py` runs the SLA clock 60× faster in the demo (`DEMO_CLOCK_SPEEDUP`).
+- `app/verification.py`: the six checks, scoring and monitoring/reopen logic used by the VerifierAgent.
+- `app/analysis.py` → `GET /api/analysis`: top topics (TF-IDF clustering of all questions), top exact questions, gap questions, owner scorecards, verification cards and feedback. The UI refetches it (throttled to one request per 3 s) on `question_done`, `gap_updated` and `kb_updated` events.
 
 ## 6. Evals
 

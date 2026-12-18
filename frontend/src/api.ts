@@ -1,5 +1,5 @@
 import type {
-  EvalSummary, GapCluster, Health, KBArticle, Question, ResolveResponse,
+  Analysis, EvalSummary, GapCluster, Health, KBArticle, Question, ResolveResponse, ReviewResponse,
   SimulatorStatus, StreamEventMap, StreamEventType,
 } from "./types";
 import { STREAM_EVENTS } from "./types";
@@ -13,7 +13,10 @@ export interface Backend {
   questions(limit?: number): Promise<Question[]>;
   ask(body: { text: string; investigator?: string; case_id?: string }): Promise<Question>;
   gaps(): Promise<GapCluster[]>;
-  resolveGap(id: string, body: { answer: string; title?: string }): Promise<ResolveResponse>;
+  resolveGap(id: string, body: { answer: string; title?: string; resolved_by?: string }): Promise<ResolveResponse>;
+  reviewGap(id: string, body: { reviewer: string; approve: boolean; note?: string }): Promise<ReviewResponse>;
+  feedback(id: string, body: { helpful: boolean; note?: string }): Promise<Question>;
+  analysis(): Promise<Analysis>;
   kb(): Promise<KBArticle[]>;
   evals(): Promise<EvalSummary>;
   simStart(interval_sec?: number): Promise<unknown>;
@@ -29,7 +32,12 @@ async function j<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
-  if (!res.ok) throw new Error(`${init?.method || "GET"} ${path} -> ${res.status}`);
+  if (!res.ok) {
+    // Surface FastAPI's {"detail": "..."} so guardrail messages (e.g. two-person rule) reach the UI.
+    let detail = "";
+    try { const b = await res.json(); detail = typeof b?.detail === "string" ? b.detail : ""; } catch { /* not json */ }
+    throw new Error(detail || `${init?.method || "GET"} ${path} -> ${res.status}`);
+  }
   return (await res.json()) as T;
 }
 const post = <T>(path: string, body?: unknown) =>
@@ -43,6 +51,9 @@ function createHttpBackend(): Backend {
     ask: (body) => post<Question>("/api/questions", body),
     gaps: () => j<GapCluster[]>("/api/gaps"),
     resolveGap: (id, body) => post<ResolveResponse>(`/api/gaps/${encodeURIComponent(id)}/resolve`, body),
+    reviewGap: (id, body) => post<ReviewResponse>(`/api/gaps/${encodeURIComponent(id)}/review`, body),
+    feedback: (id, body) => post<Question>(`/api/questions/${encodeURIComponent(id)}/feedback`, body),
+    analysis: () => j<Analysis>("/api/analysis"),
     kb: () => j<KBArticle[]>("/api/kb"),
     evals: () => j<EvalSummary>("/api/evals"),
     simStart: (interval_sec) => post("/api/simulator/start", interval_sec ? { interval_sec } : {}),

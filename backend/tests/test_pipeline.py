@@ -104,7 +104,9 @@ def test_resolve_ingests_and_reanswers(client):
     body = r.json()
     art = body["article"]
     assert art["source"] == "sme_learned" and art["id"].startswith("SOP-LRN-")
-    assert body["cluster"]["status"] == "resolved"
+    # Two-person rule: the SME answer goes live as provisional until a peer approves it.
+    assert body["cluster"]["status"] == "pending_review"
+    assert art["status"] == "provisional"
     assert len(client.get("/api/kb").json()) == kb_before + 1
     assert len(body["reanswered"]) == 3
     for q in body["reanswered"]:

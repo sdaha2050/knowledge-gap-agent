@@ -16,6 +16,7 @@ from .orchestrator import Orchestrator, orchestrator as default_orchestrator, ra
 from .store import DATA_DIR
 
 log = logging.getLogger("kga.simulator")
+FEEDBACK_RATE = 0.35
 
 
 def load_seed() -> dict:
@@ -52,11 +53,24 @@ class Simulator:
             "case_id": random_case_id(),
         }
 
+    async def _ask_and_rate(self, item: dict) -> None:
+        q = await self.orch.ask(**item)
+        # Simulated investigator feedback (~35% of answers get rated). Confident
+        # answers are rated helpful more often, like real users would.
+        if q.status != "answered" or self._rng.random() >= FEEDBACK_RATE:
+            return
+        conf = q.confidence or 0.0
+        p_helpful = 0.93 if conf >= 0.8 else (0.85 if conf >= 0.65 else 0.70)
+        helpful = self._rng.random() < p_helpful
+        await asyncio.sleep(self._rng.uniform(0.5, 2.0))
+        if self.orch.store.get_question(q.id) is q:  # not reset meanwhile
+            self.orch.feedback(q.id, helpful, None if helpful else "Answer did not fit my case")
+
     async def emit_one(self) -> None:
         item = self.next_question()
         self.generated += 1
         # Fire-and-forget so questions overlap like real traffic.
-        task = asyncio.create_task(self.orch.ask(**item))
+        task = asyncio.create_task(self._ask_and_rate(item))
         self._inflight.add(task)
         task.add_done_callback(self._inflight.discard)
 

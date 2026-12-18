@@ -18,8 +18,8 @@ export function Header({ health, connected, sim, mock, busy, onToggleSim, onRese
         <div>
           <h1>Knowledge Gap Agent</h1>
           <p className="tagline">
-            Investigators ask mid-case questions → 8 AI agents answer from SOPs in seconds instead of a SIM ticket,
-            and recurring unanswered questions become new SOPs.
+            Investigators ask mid-case questions → 8 AI agents answer from SOPs in seconds instead of a SIM ticket;
+            recurring unanswered questions go to a named owner, and a Verifier agent checks every new SOP.
           </p>
         </div>
       </div>
@@ -33,6 +33,7 @@ export function Header({ health, connected, sim, mock, busy, onToggleSim, onRese
         ) : (
           <span className="badge badge-offline">Backend…</span>
         )}
+        <a className="btn btn-analysis" href="#analysis" title="Top questions, gaps, owners & verification">📊 Analysis ↓</a>
         <button className={`btn ${sim?.running ? "btn-stop" : "btn-start"}`} onClick={onToggleSim} disabled={busy || !health}
           title="Simulated investigators raise questions every few seconds">
           {sim?.running ? "■ Stop simulator" : "▶ Start simulator"}

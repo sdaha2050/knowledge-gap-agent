@@ -32,6 +32,7 @@ export default function App() {
   const [hlGap, setHlGap] = useState<string | null>(null);
   const [hlKb, setHlKb] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [analysisTick, setAnalysisTick] = useState(0);
   const pendingAsk = useRef<string | null>(null);
   const toastTimer = useRef<number>();
 
@@ -76,6 +77,7 @@ export default function App() {
   // Live stream.
   useEffect(() => {
     const onEvent: EventHandler = (type, data) => {
+      if (type === "question_done" || type === "gap_updated" || type === "kb_updated") setAnalysisTick((t) => t + 1);
       switch (type) {
         case "question_received": {
           const q = data as Question;
@@ -118,6 +120,14 @@ export default function App() {
     return unsub;
   }, [loadAll]);
 
+  // SLA countdowns are computed server-side: refresh gaps periodically so "time left / OVERDUE" stays current.
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      backend.gaps().then(setGaps).catch(() => undefined);
+    }, 10000);
+    return () => window.clearInterval(t);
+  }, []);
+
   const following = selectedId === null || !questions.some((q) => q.id === selectedId);
   const selected = useMemo(
     () => (following ? questions[0] : questions.find((q) => q.id === selectedId)) || null,
@@ -142,16 +152,41 @@ export default function App() {
     }
   };
 
-  const onResolve = async (id: string, answer: string, title?: string) => {
-    const r = await backend.resolveGap(id, { answer, title });
+  const onResolve = async (id: string, answer: string, title?: string, resolvedBy?: string) => {
+    const r = await backend.resolveGap(id, { answer, title, resolved_by: resolvedBy });
     setGaps((l) => upsert(l, r.cluster));
     setKb((l) => upsert(l, r.article));
     setQuestions((l) => r.reanswered.reduce((acc, q) => upsert(acc, q), l));
     setHlGap(r.cluster.id);
     setHlKb(r.article.id);
     window.setTimeout(() => { setHlGap(null); setHlKb(null); }, 4000);
-    showToast(`Learned! ${r.reanswered.length} question${r.reanswered.length === 1 ? "" : "s"} re-answered from new ${r.article.id}`);
+    const v = r.cluster.verification;
+    const score = v ? ` · verification ${Math.round(v.score * 100)}% (${v.status.replace("_", " ")})` : "";
+    showToast(`Learned (provisional)! ${r.reanswered.length} question${r.reanswered.length === 1 ? "" : "s"} re-answered from ${r.article.id}${score} — needs a peer reviewer`);
     backend.evals().then(setEvals).catch(() => undefined);
+    setAnalysisTick((t) => t + 1);
+  };
+
+  const onReview = async (id: string, reviewer: string, approve: boolean, note?: string) => {
+    const r = await backend.reviewGap(id, { reviewer, approve, note });
+    setGaps((l) => upsert(l, r.cluster));
+    setKb((l) => upsert(l, r.article));
+    setHlGap(r.cluster.id);
+    window.setTimeout(() => setHlGap(null), 4000);
+    showToast(approve
+      ? `${reviewer} approved ${r.article.id} — gap verified (${Math.round((r.cluster.verification?.score || 0) * 100)}%)`
+      : `${reviewer} rejected ${r.article.id} — withdrawn from the KB, gap reopened for ${r.cluster.owner?.name || "the owner"}`);
+    setAnalysisTick((t) => t + 1);
+  };
+
+  const onFeedback = async (qid: string, helpful: boolean) => {
+    try {
+      const q = await backend.feedback(qid, { helpful });
+      setQuestions((l) => upsert(l, q));
+    } catch (e) {
+      showToast(`Feedback failed: ${(e as Error).message}`);
+      throw e;
+    }
   };
 
   const onToggleSim = async () => {
@@ -187,10 +222,10 @@ export default function App() {
       <main className="grid">
         <Feed questions={questions} selectedId={selected?.id ?? null} following={following}
           onSelect={setSelectedId} onFollow={() => setSelectedId(null)} onAsk={onAsk} disabled={!health} />
-        <Trace q={selected} following={following} />
-        <Gaps gaps={gaps} highlightId={hlGap} onResolve={onResolve} />
+        <Trace q={selected} following={following} onFeedback={onFeedback} />
+        <Gaps gaps={gaps} highlightId={hlGap} onResolve={onResolve} onReview={onReview} />
       </main>
-      <Bottom kb={kb} evals={evals} questions={questions} highlightKb={hlKb} />
+      <Bottom kb={kb} evals={evals} questions={questions} highlightKb={hlKb} analysisTick={analysisTick} />
       <footer className="footer muted small">
         Knowledge Gap Agent · multi-agent RAG with guardrails, self-evals and continuous learning from SME answers
       </footer>
