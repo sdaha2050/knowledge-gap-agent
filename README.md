@@ -13,6 +13,8 @@
 
 ---
 
+![Knowledge Gap Agent dashboard](docs/img/dashboard.png)
+
 ## The problem
 
 Trust & safety and fraud investigators keep running into the same uncertainty in the middle of a case:
