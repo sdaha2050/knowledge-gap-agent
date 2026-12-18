@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#059669"/>
+    </marker>
+    <style>
+      .t { font-size: 13px; fill: #0f172a; }
+      .s { font-size: 11px; fill: #475569; }
+      .h { font-size: 14px; font-weight: 700; fill: #0f172a; }
+      .ttl { font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .ln { stroke: #475569; stroke-width: 1.6; fill: none; }
+      .lnG { stroke: #059669; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+      .lnD { stroke: #475569; stroke-width: 1.4; fill: none; stroke-dasharray: 4 4; }
+      .agent { fill: #eef2ff; stroke: #6366f1; stroke-width: 1.4; }
+      .store { fill: #f0fdf4; stroke: #16a34a; stroke-width: 1.4; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="760" fill="#ffffff"/>
+  <text x="600" y="28" text-anchor="middle" class="ttl">Knowledge Gap Agent: System Architecture</text>
+  <text x="600" y="46" text-anchor="middle" class="s">Multi-agent RAG with guardrails, evals and a continuous-learning SME loop</text>
+
+  <!-- Investigator UI -->
+  <rect x="20" y="150" width="210" height="250" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
+  <text x="125" y="174" text-anchor="middle" class="h">Investigator UI</text>
+  <text x="125" y="191" text-anchor="middle" class="s">React + TypeScript (Vite)</text>
+  <g class="t">
+    <rect x="36" y="204" width="178" height="30" rx="6" fill="#fff" stroke="#93c5fd"/><text x="125" y="224" text-anchor="middle">Live question feed</text>
+    <rect x="36" y="242" width="178" height="30" rx="6" fill="#fff" stroke="#93c5fd"/><text x="125" y="262" text-anchor="middle">Agent trace viewer</text>
+    <rect x="36" y="280" width="178" height="30" rx="6" fill="#fff" stroke="#93c5fd"/><text x="125" y="300" text-anchor="middle">Gap clusters + SME</text>
+    <rect x="36" y="318" width="178" height="30" rx="6" fill="#fff" stroke="#93c5fd"/><text x="125" y="338" text-anchor="middle">Knowledge base</text>
+    <rect x="36" y="356" width="178" height="30" rx="6" fill="#fff" stroke="#93c5fd"/><text x="125" y="376" text-anchor="middle">Evals dashboard</text>
+  </g>
+
+  <!-- Simulator -->
+  <rect x="20" y="450" width="210" height="56" rx="12" fill="#fefce8" stroke="#ca8a04" stroke-width="1.6"/>
+  <text x="125" y="474" text-anchor="middle" class="h">Simulator</text>
+  <text x="125" y="492" text-anchor="middle" class="s">fake investigator questions</text>
+
+  <!-- SME -->
+  <rect x="20" y="600" width="210" height="64" rx="32" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <text x="125" y="627" text-anchor="middle" class="h">SME / Policy owner</text>
+  <text x="125" y="645" text-anchor="middle" class="s">reviews escalations, resolves</text>
+
+  <!-- FastAPI -->
+  <rect x="275" y="150" width="175" height="250" rx="12" fill="#f8fafc" stroke="#334155" stroke-width="1.6"/>
+  <text x="362" y="174" text-anchor="middle" class="h">FastAPI service</text>
+  <rect x="290" y="192" width="145" height="70" rx="8" fill="#fff" stroke="#94a3b8"/>
+  <text x="362" y="220" text-anchor="middle" class="t">REST /api/*</text>
+  <text x="362" y="240" text-anchor="middle" class="s">questions, gaps, kb, evals</text>
+  <rect x="290" y="282" width="145" height="100" rx="8" fill="#fff" stroke="#94a3b8"/>
+  <text x="362" y="306" text-anchor="middle" class="t">SSE /api/stream</text>
+  <text x="362" y="326" text-anchor="middle" class="s">question_received</text>
+  <text x="362" y="341" text-anchor="middle" class="s">agent_step, question_done</text>
+  <text x="362" y="356" text-anchor="middle" class="s">gap_updated, kb_updated</text>
+  <text x="362" y="371" text-anchor="middle" class="s">evals</text>
+
+  <!-- Agents panel -->
+  <rect x="490" y="80" width="440" height="480" rx="14" fill="#fafafa" stroke="#6366f1" stroke-width="1.8"/>
+  <text x="710" y="104" text-anchor="middle" class="h">Multi-agent pipeline</text>
+  <rect x="620" y="116" width="180" height="40" rx="20" fill="#6366f1"/>
+  <text x="710" y="141" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Orchestrator</text>
+
+  <g class="t">
+    <rect class="agent" x="510" y="185" width="190" height="44" rx="8"/><text x="605" y="205" text-anchor="middle">1 Intake</text><text x="605" y="221" text-anchor="middle" class="s">normalize, entities, PII redact</text>
+    <rect class="agent" x="720" y="185" width="190" height="44" rx="8"/><text x="815" y="205" text-anchor="middle">2 Classifier</text><text x="815" y="221" text-anchor="middle" class="s">category + urgency</text>
+    <rect class="agent" x="510" y="245" width="190" height="44" rx="8"/><text x="605" y="265" text-anchor="middle">3 Retriever</text><text x="605" y="281" text-anchor="middle" class="s">TF-IDF top-k SOPs</text>
+    <rect class="agent" x="720" y="245" width="190" height="44" rx="8"/><text x="815" y="265" text-anchor="middle">4 Drafter</text><text x="815" y="281" text-anchor="middle" class="s">cited answer + confidence</text>
+    <rect class="agent" x="510" y="305" width="190" height="44" rx="8"/><text x="605" y="325" text-anchor="middle">5 Guardrail</text><text x="605" y="341" text-anchor="middle" class="s">pass / block / needs_human</text>
+    <rect class="agent" x="720" y="305" width="190" height="44" rx="8"/><text x="815" y="325" text-anchor="middle">6 Evaluator</text><text x="815" y="341" text-anchor="middle" class="s">groundedness, relevance</text>
+    <rect class="agent" x="510" y="365" width="190" height="44" rx="8"/><text x="605" y="385" text-anchor="middle">7 Gap Detector</text><text x="605" y="401" text-anchor="middle" class="s">log + cluster gaps</text>
+    <rect class="agent" x="720" y="365" width="190" height="44" rx="8"/><text x="815" y="385" text-anchor="middle">8 Curator</text><text x="815" y="401" text-anchor="middle" class="s">draft SOP, ingest SME answer</text>
+  </g>
+  <!-- pipeline order arrows -->
+  <path class="ln" d="M700,207 L718,207" marker-end="url(#arr)"/>
+  <path class="ln" d="M815,229 L815,237 L605,237 L605,243" marker-end="url(#arr)"/>
+  <path class="ln" d="M700,267 L718,267" marker-end="url(#arr)"/>
+  <path class="ln" d="M815,289 L815,297 L605,297 L605,303" marker-end="url(#arr)"/>
+  <path class="ln" d="M700,327 L718,327" marker-end="url(#arr)"/>
+  <path class="ln" d="M815,349 L815,357 L605,357 L605,363" marker-end="url(#arr)"/>
+  <path class="ln" d="M700,387 L718,387" marker-end="url(#arr)"/>
+  <text x="709" y="381" text-anchor="middle" class="s">≥3</text>
+  <path class="ln" d="M710,156 L710,170 L605,170 L605,183" marker-end="url(#arr)"/>
+
+  <!-- Blackboard -->
+  <rect x="530" y="430" width="360" height="50" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="1.4"/>
+  <text x="710" y="452" text-anchor="middle" class="t" font-weight="700">Shared blackboard</text>
+  <text x="710" y="469" text-anchor="middle" class="s">question context + AgentStep trace (read/write by all agents)</text>
+
+  <!-- Guardrails layer -->
+  <rect x="510" y="496" width="400" height="50" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+  <text x="710" y="517" text-anchor="middle" class="t" font-weight="700">Guardrails layer</text>
+  <text x="710" y="534" text-anchor="middle" class="s">PII · prompt injection · irreversible action &lt; 0.75 · no citation · harmful</text>
+
+  <!-- Stores -->
+  <text x="1075" y="104" text-anchor="middle" class="h">State</text>
+  <g class="t">
+    <rect class="store" x="975" y="118" width="200" height="54" rx="10"/><text x="1075" y="141" text-anchor="middle">SOP knowledge base</text><text x="1075" y="158" text-anchor="middle" class="s">seed + sme_learned articles</text>
+    <rect class="store" x="975" y="190" width="200" height="54" rx="10"/><text x="1075" y="213" text-anchor="middle">TF-IDF index</text><text x="1075" y="230" text-anchor="middle" class="s">re-indexed on ingest</text>
+    <rect class="store" x="975" y="310" width="200" height="54" rx="10"/><text x="1075" y="333" text-anchor="middle">Eval store</text><text x="1075" y="350" text-anchor="middle" class="s">online metrics per answer</text>
+    <rect class="store" x="975" y="380" width="200" height="54" rx="10"/><text x="1075" y="403" text-anchor="middle">Gap store</text><text x="1075" y="420" text-anchor="middle" class="s">open → escalated → resolved</text>
+  </g>
+  <rect x="975" y="480" width="200" height="54" rx="10" fill="#faf5ff" stroke="#9333ea" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="1075" y="503" text-anchor="middle" class="t">Claude LLM (optional)</text>
+  <text x="1075" y="520" text-anchor="middle" class="s">API key set; else offline</text>
+
+  <!-- UI <-> API -->
+  <path class="ln" d="M230,227 L288,227" marker-end="url(#arr)"/>
+  <text x="259" y="219" text-anchor="middle" class="s">POST</text>
+  <path class="ln" d="M288,332 L232,332" marker-end="url(#arr)"/>
+  <text x="259" y="324" text-anchor="middle" class="s">SSE</text>
+  <!-- Simulator -> REST -->
+  <path class="ln" d="M230,478 L255,478 L255,252 L288,252" marker-end="url(#arr)"/>
+  <!-- API <-> Orchestrator -->
+  <path class="ln" d="M435,215 L470,215 L470,136 L618,136" marker-end="url(#arr)"/>
+  <path class="ln" d="M618,146 L480,146 L480,320 L437,320" marker-end="url(#arr)"/>
+  <text x="545" y="129" text-anchor="middle" class="s">run</text>
+  <text x="545" y="160" text-anchor="middle" class="s">publish events</text>
+
+  <!-- Agents <-> stores -->
+  <path class="ln" d="M510,267 L497,267 L497,70 L960,70 L960,217 L973,217" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="725" y="65" text-anchor="middle" class="s">Retriever queries TF-IDF index</text>
+  <path class="ln" d="M1075,172 L1075,188" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <path class="lnD" d="M910,262 L955,262 L955,507 L973,507" marker-end="url(#arr)"/>
+  <text x="1075" y="466" text-anchor="middle" class="s">used by Drafter if key set</text>
+  <path class="ln" d="M910,327 L973,333" marker-end="url(#arr)"/>
+  <path class="ln" d="M605,409 L605,418 L940,418 L940,407 L973,407" marker-end="url(#arr)"/>
+  <path class="ln" d="M910,380 L945,380 L945,145 L973,145" marker-end="url(#arr)"/>
+  <text x="935" y="140" text-anchor="end" class="s">ingest</text>
+
+  <!-- Continuous-learning loop: Gap store -> SME -> UI -->
+  <path class="lnG" d="M1175,407 L1190,407 L1190,580 L120,580 L120,598" marker-end="url(#arrG)"/>
+  <text x="600" y="574" text-anchor="middle" font-size="12" font-weight="600" fill="#059669">escalation + drafted SOP (cluster count ≥ 3)</text>
+  <path class="lnG" d="M230,632 L460,632 L460,700 L920,700 L920,395 L912,395" marker-end="url(#arrG)"/>
+  <text x="640" y="692" text-anchor="middle" font-size="12" font-weight="600" fill="#059669">SME answer → Curator ingests → KB re-index → future questions auto-answered</text>
+
+  <!-- Legend -->
+  <g transform="translate(20,712)">
+    <line x1="0" y1="8" x2="30" y2="8" class="ln"/><text x="38" y="12" class="s">request / data flow</text>
+    <line x1="170" y1="8" x2="200" y2="8" class="lnG"/><text x="208" y="12" class="s">continuous-learning loop</text>
+    <line x1="370" y1="8" x2="400" y2="8" class="lnD"/><text x="408" y="12" class="s">optional</text>
+  </g>
+</svg>

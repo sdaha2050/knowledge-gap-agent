@@ -1,0 +1,16 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: knowledge-gap-agent
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SIM_AUTOSTART
+        value: "1"
+      # Optional: enables Claude for the Drafter agent. The demo works fully offline without it.
+      - key: ANTHROPIC_API_KEY
+        sync: false

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "SOP-ENF-001",
+    "title": "Warn vs Suspend Decision Matrix",
+    "category": "enforcement_action",
+    "body": "Use this matrix to choose between a warning and a suspension for any policy violation. First-time, low-severity violations with no customer harm receive a warning and listing removal. Medium-severity violations, or a second violation within 180 days, receive a temporary suspension of 7 days. High-severity violations involving safety risk, confirmed fraud, or deliberate deception require suspension pending review. A permanent ban is only applied after a suspension review confirms intent and is approved by a Tier 2 lead. Always weigh account tenure, prior strikes, and customer impact. Suspend and ban are irreversible-impact actions and must be documented with evidence per SOP-EVD-001. When in doubt between warn and suspend, choose warn and add a watch flag."
+  },
+  {
+    "id": "SOP-ENF-002",
+    "title": "Counterfeit Listing - First Offense",
+    "category": "enforcement_action",
+    "body": "For a first-time counterfeit or replica listing, remove the listing and issue a warning when the seller has a clean history and fewer than 10 units sold. If the seller has more than 10 units sold, a brand rights owner complaint, or a verified test buy confirming counterfeit goods, suspend the selling privileges pending an invoice review. Request supplier invoices or authorization letters from the seller within 72 hours. Replica designer goods are treated as counterfeit. A first offense never results in a permanent ban unless there is a safety risk. Record the strike on the seller profile so the repeat offender policy SOP-ENF-003 can apply."
+  },
+  {
+    "id": "SOP-ENF-003",
+    "title": "Repeat Offender Policy",
+    "category": "enforcement_action",
+    "body": "Strikes accumulate on a rolling 12-month window. A second strike results in a 7-day suspension. A third strike in 12 months, or a third counterfeit violation in 6 months, results in a 30-day suspension and a mandatory plan of action. A fourth strike leads to a permanent ban recommendation that must be approved by a Tier 2 lead. Ban evasion through new or linked accounts after a ban counts as an automatic strike and the new accounts are suspended. Strikes older than 12 months do not count toward escalation but remain visible for context."
+  },
+  {
+    "id": "SOP-ABU-001",
+    "title": "Review Manipulation Indicators",
+    "category": "abuse_detection",
+    "body": "Indicators of review manipulation include a burst of 5-star reviews in a short window, reviews from newly created buyer accounts, copy-pasted or templated review text across many reviews, reviewers sharing devices or payment instruments with the seller, and incentivized reviews where the seller offers free products, refunds, or payment in exchange for positive reviews. Two or more strong indicators justify removing the affected reviews and warning the seller. Confirmed paid or incentivized review schemes justify suspension. Capture screenshots of the review timeline, reviewer account ages, and any messages offering incentives as evidence."
+  },
+  {
+    "id": "SOP-ABU-002",
+    "title": "Refund Abuse Patterns",
+    "category": "abuse_detection",
+    "body": "Refund abuse indicators include more than 5 item-not-received claims in 30 days, returning a different or cheaper item than the one shipped, empty box returns, wardrobing where a buyer wears and returns items within the return window, and filing a chargeback in addition to a refund request on the same order. A refund rate above 30 percent across 90 days triggers review. First occurrence: warn the buyer and restrict instant refunds. Repeated or high-value refund abuse: suspend the buyer account and escalate losses above 5000 dollars to the fraud team. Always check carrier delivery scans and return weight before acting."
+  },
+  {
+    "id": "SOP-ABU-003",
+    "title": "Account Takeover (ATO) Investigation",
+    "category": "abuse_detection",
+    "body": "Suspect account takeover when there is a password or email change followed by orders, payout changes, or logins from a new device or a new country. Immediately lock the account and force a credential reset; locking is reversible and protective, not punitive. Reverse unauthorized orders and payout changes. Do not suspend or ban the legitimate owner of an ATO victim account. Review login history: if the same device and IP were used throughout, the claim may not be account takeover and should be reviewed as refund abuse under SOP-ABU-002. Reinstate the store for verified ATO victims after identity is re-verified per SOP-IDV-001."
+  },
+  {
+    "id": "SOP-ABU-004",
+    "title": "Linked and Related Accounts",
+    "category": "abuse_detection",
+    "body": "Accounts are considered linked when they share a bank account, tax identity, device fingerprint, phone number, or physical address. Linked accounts inherit the enforcement status of a banned or suspended account when the link is strong, meaning two or more shared attributes. A single shared attribute such as a shared office address is weak evidence and requires manual review. New accounts linked to a banned account that create listings after the ban are treated as ban evasion under SOP-ENF-003 and suspended. Document every shared attribute in the case notes."
+  },
+  {
+    "id": "SOP-ABU-005",
+    "title": "Abusive and Harassing Messaging",
+    "category": "abuse_detection",
+    "body": "Messages are abusive when they contain slurs, threats, sexual content, repeated unwanted contact, or pressure to change or remove negative feedback. Harassing a buyer to change feedback is a policy violation: first instance receives a warning and messaging restriction; repeated instances receive a suspension. Threats of physical harm or violence must be escalated immediately to legal and law enforcement liaison per SOP-ESC-001. Buyers who send abusive messages with slurs to sellers receive a warning and messaging restriction. Preserve the full message thread as evidence before taking action."
+  },
+  {
+    "id": "SOP-IDV-001",
+    "title": "Seller Identity Verification",
+    "category": "sop_lookup",
+    "body": "Seller identity verification requires a government document, a matching bank account, and a verified address. Documents that look edited, tampered, or mismatched are escalated to the identity verification team and the account is placed on hold. A seller who fails identity verification twice is suspended until a successful re-verification; this is a hold, not a permanent ban. Expired identity documents trigger a warning and a 14-day window to upload valid documents before selling privileges are suspended. Never request full document numbers in case notes."
+  },
+  {
+    "id": "SOP-EVD-001",
+    "title": "Evidence Thresholds for Enforcement",
+    "category": "evidence_threshold",
+    "body": "Required evidence scales with the severity of the action. A warning requires at least one documented indicator. A suspension requires at least two independent indicators, for example a test buy plus a brand rights owner complaint, or a review timeline plus a shared device. A permanent ban requires confirmed intent, a documented prior strike history, and Tier 2 lead approval. A single test buy is enough to remove a listing but not enough to suspend unless the item is a safety risk. Evidence must include screenshots, timestamps, and source identifiers, and must be attached to the case before the enforcement action."
+  },
+  {
+    "id": "SOP-ESC-001",
+    "title": "Escalation to Legal and Law Enforcement",
+    "category": "escalation_path",
+    "body": "Escalate to the legal team when there is a lawsuit threat, a brand rights owner legal notice, a subpoena, or a regulator inquiry. Threats of violence, child safety concerns, or imminent harm must be escalated immediately to the law enforcement liaison and marked urgent. Use the legal escalation queue, include the case summary, evidence links, and the requested decision. Do not communicate legal conclusions to the seller or buyer. Customer threats to sue are routed to legal only when they reference specific damages or counsel; otherwise handle through standard customer support."
+  },
+  {
+    "id": "SOP-ESC-002",
+    "title": "Appeal Handling and Reinstatement",
+    "category": "escalation_path",
+    "body": "When a seller appeals a suspension, a different investigator from the original case reviews the appeal within 48 hours. The appeal must include a plan of action describing the root cause, the corrective steps, and preventive measures, plus supporting documents such as invoices. Reinstate when the plan of action is complete and evidence resolves the original concern. A second appeal after a denial is routed to a Tier 2 lead and requires new information. A third appeal is closed without review unless legal requests it."
+  },
+  {
+    "id": "SOP-PRH-001",
+    "title": "Prohibited and Restricted Items",
+    "category": "sop_lookup",
+    "body": "Prohibited items include weapons, explosives, recalled products, drugs and drug paraphernalia, and items that infringe intellectual property. Restricted items such as lock picks, weapon accessories, and supplements require category approval before listing. Recalled products, including recalled baby products, must be removed immediately and the seller notified with the recall reference. A first prohibited item listing results in removal and a warning; listing recalled or dangerous products after notification results in suspension. Restricted items listed without approval are removed and the seller is asked to apply for category approval."
+  },
+  {
+    "id": "SOP-GEN-001",
+    "title": "Ambiguous Policy and Conflicting SOPs",
+    "category": "policy_ambiguity",
+    "body": "When two SOPs conflict, the more specific SOP takes precedence over the general one, and the less severe reversible action is preferred until clarified. Gray area cases that no SOP clearly covers must not be enforced with suspension or ban; remove the listing only if there is customer harm, document the reasoning, and submit the case to the policy owner queue for a decision. Investigators should not create new policy interpretations on their own. Record the ambiguity so recurring gaps can be addressed by the policy team."
+  }
+]
