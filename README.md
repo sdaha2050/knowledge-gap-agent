@@ -13,6 +13,8 @@
 
 ---
 
+**Live demo:** https://knowledge-gap-agent.onrender.com (free tier, so the first load can take about 50s to wake up)
+
 ![Knowledge Gap Agent dashboard](docs/img/dashboard.png)
 
 ## The problem
