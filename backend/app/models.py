@@ -60,6 +60,41 @@ class AnswerEval(BaseModel):
     overall: float
 
 
+Verdict = Literal["warn", "suspend", "ban", "remove_listing", "escalate", "investigate",
+                  "hold_no_sop", "human_review", "blocked", "no_action"]
+
+
+class PlanOwner(BaseModel):
+    name: str
+    team: str
+
+
+class ActionPlan(BaseModel):
+    """The Action Verdict: what the investigator should do next (see action_planner.py)."""
+    verdict: Verdict
+    headline: str                       # mono-caps verb phrase, e.g. "WARN SELLER"
+    severity: Literal["low", "med", "high", "critical"] = "med"
+    steps: List[str] = Field(default_factory=list)     # 3-5 imperative steps
+    dont: List[str] = Field(default_factory=list)      # 1-2 guard lines
+    rationale: str = ""                 # 1-2 sentences, cites SOP ids
+    sop_refs: List[str] = Field(default_factory=list)
+    owner: Optional[PlanOwner] = None   # knowledge gaps: who will publish guidance
+    sla_due: Optional[str] = None
+    interim: Optional[str] = None
+
+
+class QCCheck(BaseModel):
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+class QCResult(BaseModel):
+    """Automated per-answer quality control (see qc.py)."""
+    status: Literal["pass", "flagged"] = "pass"
+    checks: List[QCCheck] = Field(default_factory=list)
+
+
 class Question(BaseModel):
     id: str
     text: str
@@ -76,6 +111,8 @@ class Question(BaseModel):
     eval: Optional[AnswerEval] = None
     gap_cluster_id: Optional[str] = None
     trace: List[AgentStep] = Field(default_factory=list)
+    action_plan: Optional[ActionPlan] = None
+    qc: Optional[QCResult] = None
     feedback: "QuestionFeedback" = Field(default_factory=lambda: QuestionFeedback())
 
 
@@ -178,6 +215,7 @@ class KBArticle(BaseModel):
     created_at: str
     status: Literal["verified", "provisional", "rejected"] = "verified"
     owner: Optional[str] = None
+    qc_incorrect: int = 0      # human QC audits that marked an answer citing this SOP incorrect
     quarantined: bool = False  # failed the guardrail scan: kept out of retrieval until approved
 
 
@@ -215,6 +253,27 @@ class ReviewRequest(BaseModel):
 class FeedbackRequest(BaseModel):
     helpful: bool
     note: Optional[str] = Field(default=None, max_length=1000)
+
+
+class QCReviewRequest(BaseModel):
+    verdict: Literal["correct", "incorrect"]
+    reviewer: str = Field(min_length=1, max_length=200)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: Optional[str] = Field(default=None, max_length=100)
+    case_id: Optional[str] = Field(default=None, max_length=100)
+
+
+class ChatResponse(BaseModel):
+    reply_type: Literal["answer", "help", "smalltalk"]
+    question: Optional[Question] = None
+    message: str
+    suggestions: List[str] = Field(default_factory=list)
+    session_id: Optional[str] = None
+    case_id: Optional[str] = None
 
 
 class SimStartRequest(BaseModel):

@@ -1,5 +1,5 @@
 import type {
-  Analysis, EvalSummary, GapCluster, Health, KBArticle, Question, ResolveResponse, ReviewResponse,
+  Analysis, ChatResponse, ChatSamples, EvalSummary, QCSummary, GapCluster, Health, KBArticle, Question, ResolveResponse, ReviewResponse,
   SimulatorStatus, StreamEventMap, StreamEventType,
 } from "./types";
 import { STREAM_EVENTS } from "./types";
@@ -17,6 +17,10 @@ export interface Backend {
   reviewGap(id: string, body: { reviewer: string; approve: boolean; note?: string }): Promise<ReviewResponse>;
   feedback(id: string, body: { helpful: boolean; note?: string }): Promise<Question>;
   analysis(): Promise<Analysis>;
+  chat(body: { message: string; session_id?: string; case_id?: string }): Promise<ChatResponse>;
+  chatSamples(): Promise<ChatSamples>;
+  qc(): Promise<QCSummary>;
+  qcReview(id: string, body: { verdict: "correct" | "incorrect"; reviewer: string; note?: string }): Promise<unknown>;
   kb(): Promise<KBArticle[]>;
   evals(): Promise<EvalSummary>;
   simStart(interval_sec?: number): Promise<unknown>;
@@ -54,6 +58,10 @@ function createHttpBackend(): Backend {
     reviewGap: (id, body) => post<ReviewResponse>(`/api/gaps/${encodeURIComponent(id)}/review`, body),
     feedback: (id, body) => post<Question>(`/api/questions/${encodeURIComponent(id)}/feedback`, body),
     analysis: () => j<Analysis>("/api/analysis"),
+    chat: (body) => post<ChatResponse>("/api/chat", body),
+    chatSamples: () => j<ChatSamples>("/api/chat/samples"),
+    qc: () => j<QCSummary>("/api/qc"),
+    qcReview: (id, body) => post(`/api/qc/${encodeURIComponent(id)}`, body),
     kb: () => j<KBArticle[]>("/api/kb"),
     evals: () => j<EvalSummary>("/api/evals"),
     simStart: (interval_sec) => post("/api/simulator/start", interval_sec ? { interval_sec } : {}),

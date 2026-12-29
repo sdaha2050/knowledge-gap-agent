@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { backend, type EventHandler } from "./api";
 import type { EvalSummary, GapCluster, Health, KBArticle, Question, SimulatorStatus } from "./types";
-import { Header } from "./components/Header";
-import { Kpis } from "./components/Kpis";
-import { Feed } from "./components/Feed";
-import { Trace } from "./components/Trace";
+import { NAV, Rail, TopBar, type Route } from "./components/Shell";
+import { CommandCenter } from "./components/CommandCenter";
+import { Copilot } from "./components/Copilot";
 import { Gaps } from "./components/Gaps";
-import { Bottom } from "./components/Bottom";
-import { HowItWorks } from "./components/HowItWorks";
+import { Analysis } from "./components/Analysis";
+import { Knowledge } from "./components/Knowledge";
+import { Architecture } from "./components/Architecture";
 
 const MAX_Q = 100;
+const ROUTES = NAV.map((n) => n.id);
+const readRoute = (): Route => {
+  const r = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] as Route;
+  return ROUTES.includes(r) ? r : "command";
+};
 
 function upsert<T extends { id: string }>(list: T[], item: T, prepend = true): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -33,8 +38,22 @@ export default function App() {
   const [hlKb, setHlKb] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [analysisTick, setAnalysisTick] = useState(0);
-  const pendingAsk = useRef<string | null>(null);
+  const [qcTick, setQcTick] = useState(0);
+  const [route, setRoute] = useState<Route>(readRoute);
+  const [prompt, setPrompt] = useState<string | null>(null);
   const toastTimer = useRef<number>();
+
+  useEffect(() => {
+    const onHash = () => setRoute(readRoute());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    const label = NAV.find((n) => n.id === route)?.label;
+    document.title = `${label} · Knowledge Gap Agent`;
+    document.querySelector(".page")?.scrollTo?.(0, 0);
+  }, [route]);
+  const navigate = (r: Route) => { if (window.location.hash !== `#/${r}`) window.location.hash = `/${r}`; setRoute(r); };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -77,15 +96,12 @@ export default function App() {
   // Live stream.
   useEffect(() => {
     const onEvent: EventHandler = (type, data) => {
-      if (type === "question_done" || type === "gap_updated" || type === "kb_updated") setAnalysisTick((t) => t + 1);
+      if (type === "question_done" || type === "gap_updated" || type === "kb_updated" || type === "qc_updated") setAnalysisTick((t) => t + 1);
+      if (type === "qc_updated" || type === "question_done") setQcTick((t) => t + 1);
       switch (type) {
         case "question_received": {
           const q = data as Question;
           setQuestions((l) => upsert(l, { ...q, trace: q.trace || [] }).slice(0, MAX_Q));
-          if (pendingAsk.current && q.text.trim() === pendingAsk.current) {
-            pendingAsk.current = null;
-            setSelectedId(q.id);
-          }
           break;
         }
         case "agent_step": {
@@ -124,33 +140,17 @@ export default function App() {
   useEffect(() => {
     const t = window.setInterval(() => {
       backend.gaps().then(setGaps).catch(() => undefined);
+      backend.simStatus().then(setSim).catch(() => undefined);
     }, 10000);
     return () => window.clearInterval(t);
   }, []);
 
   const following = selectedId === null || !questions.some((q) => q.id === selectedId);
   const selected = useMemo(
-    () => (following ? questions[0] : questions.find((q) => q.id === selectedId)) || null,
+    // Following = latest finished answer (so the Action Verdict is visible), falling back to the newest question.
+    () => (following ? questions.find((q) => q.status !== "processing") || questions[0] : questions.find((q) => q.id === selectedId)) || null,
     [questions, selectedId, following],
   );
-
-  const onAsk = async (text: string) => {
-    pendingAsk.current = text.trim();
-    try {
-      const q = await backend.ask({ text, investigator: "You (live demo)" });
-      setQuestions((l) => {
-        // Don't overwrite a streamed version that has more trace than the response.
-        const cur = l.find((x) => x.id === q.id);
-        if (cur && cur.status === "processing" && q.status === "processing") return l;
-        return upsert(l, q).slice(0, MAX_Q);
-      });
-      setSelectedId(q.id);
-    } catch (e) {
-      showToast(`Could not submit question: ${(e as Error).message}`);
-    } finally {
-      pendingAsk.current = null;
-    }
-  };
 
   const onResolve = async (id: string, answer: string, title?: string, resolvedBy?: string) => {
     const r = await backend.resolveGap(id, { answer, title, resolved_by: resolvedBy });
@@ -192,7 +192,7 @@ export default function App() {
   const onToggleSim = async () => {
     setBusy(true);
     try {
-      if (sim?.running) await backend.simStop(); else await backend.simStart(3);
+      if (sim?.running) await backend.simStop(); else await backend.simStart(sim?.interval_sec || 3);
       setSim(await backend.simStatus());
     } catch (e) {
       showToast(`Simulator error: ${(e as Error).message}`);
@@ -211,24 +211,43 @@ export default function App() {
     } finally { setBusy(false); }
   };
 
+  const openGaps = gaps.filter((g) => g.status === "escalated" || g.status === "reopened").length;
+  const onCommand = (text: string) => { setPrompt(text); navigate("copilot"); };
+
   return (
-    <div className="app">
-      <Header health={health} connected={connected} sim={sim} mock={backend.mock} busy={busy} onToggleSim={onToggleSim} onReset={onReset} />
-      {!health && (
-        <div className="banner">Connecting to the agent backend… (retrying every 3s). Tip: add <code>?mock=1</code> to the URL for an offline UI demo.</div>
-      )}
-      <HowItWorks />
-      <Kpis evals={evals} gaps={gaps} />
-      <main className="grid">
-        <Feed questions={questions} selectedId={selected?.id ?? null} following={following}
-          onSelect={setSelectedId} onFollow={() => setSelectedId(null)} onAsk={onAsk} disabled={!health} />
-        <Trace q={selected} following={following} onFeedback={onFeedback} />
-        <Gaps gaps={gaps} highlightId={hlGap} onResolve={onResolve} onReview={onReview} />
-      </main>
-      <Bottom kb={kb} evals={evals} questions={questions} highlightKb={hlKb} analysisTick={analysisTick} />
-      <footer className="footer muted small">
-        Knowledge Gap Agent · multi-agent RAG with guardrails, self-evals and continuous learning from SME answers
-      </footer>
+    <div className="shell">
+      <Rail route={route} onNavigate={navigate} badges={{ gaps: openGaps }} />
+      <div className="main">
+        <TopBar route={route} health={health} connected={connected} sim={sim} mock={backend.mock} busy={busy}
+          onToggleSim={onToggleSim} onReset={onReset} onCommand={onCommand} />
+        {!health && (
+          <div className="banner" role="status">Connecting to the agent backend (retrying every 3s). Add <code>?mock=1</code> to the URL for an offline UI demo.</div>
+        )}
+        {route === "command" && (
+          <CommandCenter evals={evals} gaps={gaps} questions={questions} selected={selected} following={following} hlGap={hlGap}
+            disabled={!health} onSelect={setSelectedId} onFollow={() => setSelectedId(null)} onOpenCopilot={() => navigate("copilot")}
+            onOpenGaps={() => navigate("gaps")} onFeedback={onFeedback} />
+        )}
+        {route === "copilot" && (
+          <Copilot questions={questions} gaps={gaps} disabled={!health} pendingPrompt={prompt} onPromptConsumed={() => setPrompt(null)}
+            onFeedback={onFeedback} onOpenGaps={() => navigate("gaps")} />
+        )}
+        {route === "gaps" && (
+          <div className="page page-pad">
+            <header className="page-head">
+              <div>
+                <div className="micro eyebrow">For SMEs and policy owners</div>
+                <h1>Knowledge gaps</h1>
+                <p className="muted">Questions the SOPs can't answer confidently, clustered. At 3 similar questions a gap escalates to its owner with a drafted SOP and an SLA. Answers go live as provisional, pass 6 checks, and need a second person's approval.</p>
+              </div>
+            </header>
+            <Gaps gaps={gaps} highlightId={hlGap} onResolve={onResolve} onReview={onReview} />
+          </div>
+        )}
+        {route === "analysis" && <Analysis tick={analysisTick} evals={evals} questions={questions} qcTick={qcTick} onToast={showToast} />}
+        {route === "knowledge" && <Knowledge kb={kb} highlight={hlKb} />}
+        {route === "architecture" && <Architecture evals={evals} gaps={gaps} questions={questions} tick={analysisTick} />}
+      </div>
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

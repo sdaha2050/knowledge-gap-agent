@@ -219,7 +219,7 @@ def test_analysis_shape(client):
     g = client.get("/api/gaps").json()[0]
     resolve(client, g["id"])
     a = client.get("/api/analysis").json()
-    assert set(a) == {"summary", "top_topics", "top_questions", "gap_questions", "owners", "verification", "feedback"}
+    assert set(a) == {"summary", "top_topics", "top_questions", "gap_questions", "owners", "verification", "feedback", "qc"}
     t = a["top_topics"][0]
     assert {"label", "count", "category", "answered_rate", "avg_confidence", "top_sop", "sample_questions", "is_gap"} <= set(t)
     assert sum(x["count"] for x in a["top_topics"]) == 5  # blocked question excluded

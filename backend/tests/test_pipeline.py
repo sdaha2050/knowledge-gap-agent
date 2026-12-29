@@ -31,7 +31,7 @@ def test_covered_question_answered_with_citation(client):
     # All 8 agents appear in the trace, in order.
     assert [s["agent"] for s in q["trace"]] == [
         "IntakeAgent", "ClassifierAgent", "RetrieverAgent", "DrafterAgent",
-        "GuardrailAgent", "EvaluatorAgent", "GapDetectorAgent", "CuratorAgent",
+        "GuardrailAgent", "EvaluatorAgent", "GapDetectorAgent", "CuratorAgent", "ActionPlannerAgent",
     ]
 
 

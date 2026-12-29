@@ -71,7 +71,7 @@ def build_article(store, cluster: GapCluster, answer: str, title: Optional[str])
 
 class CuratorAgent(BaseAgent):
     name = "CuratorAgent"
-    next_agent = "Orchestrator"
+    next_agent = "ActionPlannerAgent"
 
     async def run(self, bb: Blackboard):
         c = bb.cluster

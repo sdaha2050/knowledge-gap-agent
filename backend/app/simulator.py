@@ -17,6 +17,8 @@ from .store import DATA_DIR
 
 log = logging.getLogger("kga.simulator")
 FEEDBACK_RATE = 0.35
+QC_AUTO_REVIEW_RATE = 0.7   # share of sampled questions a simulated QA reviewer audits
+QC_REVIEWERS = ["QA · Lena Brooks", "QA · Ravi Iyer", "QA · Chloe Martin"]
 
 
 def load_seed() -> dict:
@@ -55,6 +57,17 @@ class Simulator:
 
     async def _ask_and_rate(self, item: dict) -> None:
         q = await self.orch.ask(**item)
+        if q.id in self.orch.store.qc.queue and self._rng.random() < QC_AUTO_REVIEW_RATE:
+            await asyncio.sleep(self._rng.uniform(3.0, 9.0))
+            if self.orch.store.get_question(q.id) is q and q.id in self.orch.store.qc.queue:
+                # Mostly correct; automated-QC-flagged answers are wrong more often.
+                p_ok = 0.92 if (q.qc and q.qc.status == "pass") else 0.6
+                ok = self._rng.random() < p_ok
+                try:
+                    self.orch.qc_review(q.id, "correct" if ok else "incorrect", self._rng.choice(QC_REVIEWERS),
+                                        None if ok else "Steps did not match the case facts")
+                except (KeyError, ValueError):
+                    pass
         # Simulated investigator feedback (~35% of answers get rated). Confident
         # answers are rated helpful more often, like real users would.
         if q.status != "answered" or self._rng.random() >= FEEDBACK_RATE:

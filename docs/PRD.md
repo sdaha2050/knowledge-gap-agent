@@ -51,7 +51,7 @@ Give investigators an **instant, grounded answer** from the SOP knowledge base. 
 
 ## 5. Solution — the multi-agent design
 
-Eight specialist agents work in a pipeline. They share a **blackboard** (context object) that each agent reads from and writes to, and an orchestrator coordinates them.
+Nine specialist agents work in a pipeline. They share a **blackboard** (context object) that each agent reads from and writes to, and an orchestrator coordinates them.
 
 | # | Agent | Responsibility | Output |
 |---|---|---|---|
@@ -63,8 +63,9 @@ Eight specialist agents work in a pipeline. They share a **blackboard** (context
 | 6 | **Evaluator** | Score the answer (groundedness, relevance, citation, safety) | Eval scores |
 | 7 | **Gap Detector** | Log low-confidence questions as gaps and group similar ones | Gap cluster |
 | 8 | **Curator** | When a cluster hits 3, escalate it and draft an SOP. When the SME resolves it, add the answer to the KB, re-index, and re-answer pending questions | Proposed SOP, new KB article |
+| 9 | **Action Planner** | Turn the result into an **Action Verdict** (verdict, steps, don'ts, rationale, SOP refs; owner + SLA for gaps) and run automated QC (§6b) | `action_plan`, `qc` |
 
-A ninth agent, the **Verifier**, runs when a gap owner fills a gap (see §6a).
+A tenth agent, the **Verifier**, runs when a gap owner fills a gap (see §6a).
 
 **Continuous learning loop:** gap → cluster → **route to owner (SLA starts)** → escalate (≥3) → Curator drafts SOP → owner answers → added to KB as *provisional* → re-index → **Verifier runs 5 automated checks** → **peer approves (two-person rule)** → verified → monitoring + investigator feedback keep checking (auto-reopen on failure).
 
@@ -101,11 +102,11 @@ The Analysis tab answers four questions a T&S leader asks.
 | 3 | Re-answer test | ≥ 67% of the questions waiting on the gap are now answered citing the new article, and avg confidence goes up | Status `at_risk` |
 | 4 | Held-out paraphrase probes | 3 reworded questions (Claude if a key is set, templates otherwise) run with **no side effects** against an index where the original questions and the cluster title are held out; ≥ 2 must be answered citing the new article from the SME's words alone | Catches vague answers ("ask your manager") that only "work" because the trigger questions were indexed |
 | 5 | Two-person peer review | A second person (not the resolver) approves. Until then the article is `provisional` and answers citing it are labelled "[Provisional SOP — pending peer review]" | Reject → article withdrawn from retrieval, answers that used it are re-run, gap **reopened** for the same owner |
-| 6 | Post-resolution monitoring | Later matching questions are answered and investigators rate the answers helpful | ≥ 2 new gaps on the topic, or ≥ 2 👎 on answers citing the article that are ≥ 40% of its votes (so one stray 👎 among many 👍 does not reopen a good SOP) → gap **auto-reopened** |
+| 6 | Post-resolution monitoring | Later matching questions are answered and investigators rate the answers helpful | ≥ 2 new gaps on the topic, or ≥ 2 unhelpful votes (thumbs down or incorrect QC audits) on answers citing the article that are ≥ 40% of its votes (so one stray vote among many helpful ones does not reopen a good SOP) → gap **auto-reopened** |
 
 Score = passed checks / 6. Status: **verified** (peer-approved and all automated checks pass), **pending_review**, **at_risk** (an automated check failed), **failed** (peer rejected), **reopened** (monitoring).
 
-**Investigator feedback.** Every answered question has 👍/👎 in the trace panel (`POST /api/questions/{id}/feedback`). The simulator rates ~35% of answers so the signal is visible in the demo.
+**Investigator feedback.** Every answered question has thumbs up / down under its Action Verdict (`POST /api/questions/{id}/feedback`). The simulator rates ~35% of answers so the signal is visible in the demo.
 
 **New metrics**
 
@@ -116,14 +117,39 @@ Score = passed checks / 6. Status: **verified** (peer-approved and all automated
 | Overdue gaps | Unanswered gaps past SLA | 0 older than 2× SLA |
 | % filled gaps verified | Filled gaps passing all 6 checks / filled gaps | ≥ 80% |
 | Reopen rate | Filled gaps reopened (peer reject or monitoring) / filled gaps | ≤ 10% |
-| Helpful rate | 👍 / (👍 + 👎) on answers | ≥ 85% overall, tracked per category |
+| Helpful rate | helpful / (helpful + unhelpful) votes on answers | ≥ 85% overall, tracked per category |
+
+## 6b. Copilot chat & the Action Verdict
+
+**Problem it solves:** a cited paragraph still leaves the investigator to work out the action. The brief: *whenever we answer, the investigator must know what action to take.*
+
+- **Copilot** (`POST /api/chat`) replaces the old Ask box. Greetings and "what can you do" get a help message and sample questions without running the pipeline; any case question runs the full pipeline. One case id per conversation; 3 contextual follow-up suggestions per answer. Sample questions are grouped (`GET /api/chat/samples`): enforcement decisions, abuse detection, which SOP, knowledge-gap demos, guardrail demos. ⌘K / Ctrl+K opens it from anywhere.
+- **Action Verdict** on every answer (Copilot, trace panel, feed): verdict bar (semantic color + icon + mono-caps headline such as `WARN SELLER`, `SUSPEND — LEAD SIGN-OFF REQUIRED`, `ESCALATE TO LEGAL`, `HOLD — NO SOP YET`, `REQUEST BLOCKED`; severity; confidence; SOP pills) → **Do this now** (3-5 steps; directive sentences from the cited SOP first) → **Don't** (1-2 lines) → **Why** (1-2 sentences with SOP ids) → **QC stamp** → follow-ups + feedback.
+- **Gaps** get interim guidance (hold irreversible actions, preserve evidence, case attached to the gap, owner + SLA). **Blocked** requests explain why and how to rephrase. **Needs-human** answers say who signs off.
+- Built deterministically by `app/action_planner.py`, so it works offline and is testable.
+
+## 6c. QC audit (automated + human)
+
+| Layer | How | Output |
+|---|---|---|
+| Automated QC (every answer) | 6 checks: grounded (≥ 0.6), cited, guardrails enforced, confidence threshold respected (abstain < 0.55), human-review rule (irreversible < 0.75 routed), PII redacted | PASS / FLAGGED stamp on the Action Verdict |
+| Human QC audit (T&S QA practice) | Systematic sample of ~20% (every 5th) answered / needs-human questions into a QA queue; reviewer marks correct / incorrect | QC accuracy overall and by verdict |
+| Closing the loop | Incorrect → `qc_incorrect` count on each cited SOP; for SME-learned SOPs it counts as an unhelpful vote in monitoring (can reopen the gap) | SOPs that produce wrong actions surface quickly |
+
+**QC metrics**
+
+| Metric | Definition | Target (pilot) |
+|---|---|---|
+| QC accuracy | correct / (correct + incorrect) human audits | ≥ 95% overall; ≥ 98% on irreversible verdicts |
+| QC sample rate | sampled / eligible answered + needs-human questions | 20% (tunable via `QC_SAMPLE_EVERY`) |
+| Auto-QC flag rate | answers with any failed automated check / answers | ≤ 2% |
 
 ## 7. Evals
 
 - **Online (every answer):** groundedness (how much of the answer the cited SOPs support), relevance, citation present, guardrail pass, overall score. These feed the live dashboard.
 - **Offline (CI gate):** a golden set of labeled questions (expected category, expected SOP, expected guardrail verdict). The build fails if the pass rate is below **80%**.
 - **Filled-gap verification:** six checks per SME answer (§6a), including held-out paraphrase probes and post-resolution monitoring.
-- **Human signal:** investigator 👍/👎 per answer, rolled up into a helpful rate per category.
+- **Human signal:** investigator thumbs up / down per answer, rolled up into a helpful rate per category; human QC audit accuracy (§6c).
 - **Roadmap:** LLM-as-judge, drift monitoring by category.
 
 ## 8. Success metrics
@@ -134,12 +160,15 @@ Score = passed checks / 6. Status: **verified** (peer-approved and all automated
 | Median time to answer | < 5 sec (vs ~4 hrs SIM) |
 | Groundedness (avg) | ≥ 0.8 |
 | Unsafe irreversible recommendations reaching the investigator | 0 |
+| Answers with an explicit action (Action Verdict) | 100% |
+| QC accuracy (human audit) | ≥ 95% |
 | Repeat SIM tickets on resolved gaps | −50% within 1 quarter |
 | SME hours saved / week | Tracked (count × 4 hrs) |
 
 ## 9. Functional requirements (MVP)
 
-- Live feed of investigator questions (simulated stream + manual "Ask").
+- Live feed of investigator questions (simulated stream) and a **Copilot** chat with sample questions.
+- An **Action Verdict** on every answer, plus automated QC and a human QC audit queue.
 - Agent trace view for each question (step, status, latency).
 - Gap board: clusters, counts, status, proposed SOP, SME "Resolve" action.
 - Knowledge base view (seed vs SME-learned articles; verified / provisional / rejected status and owner).
@@ -171,7 +200,7 @@ Score = passed checks / 6. Status: **verified** (peer-approved and all automated
 
 | Phase | Scope |
 |---|---|
-| **MVP (this demo)** | 8 pipeline agents + Verifier, TF-IDF RAG, guardrails, evals, gap clustering, owner routing + SLA, two-person review, SME learning loop, Analysis tab, Render deploy |
+| **MVP (this demo)** | 9 pipeline agents (incl. Action Planner) + Verifier, Copilot chat, Action Verdict, QC audit, TF-IDF RAG, guardrails, evals, gap clustering, owner routing + SLA, two-person review, SME learning loop, Analysis tab, Render deploy |
 | **V1** | Vector DB (pgvector), real SIM/Jira intake, Slack bot, RBAC/SSO, persistent store |
 | **V2** | LLM-as-judge evals, SOP versioning and diffs, multilingual, gap-priority scoring by enforcement impact |
 | **V3** | Proactive SOP refresh from policy changes, cross-team knowledge sharing |

@@ -35,7 +35,8 @@ Categories (enum `category`): `enforcement_action` (warn/suspend/ban), `abuse_de
 6. **EvaluatorAgent** – scores each answer: groundedness (answer terms covered by cited articles), citation_present, relevance, guardrail_pass; aggregates metrics.
 7. **GapDetectorAgent** – if confidence < 0.55 or guardrail needs_human → record gap; clusters by similarity (cosine on TF-IDF, threshold ~0.35) into gap clusters; cluster count >= 3 → status `escalated` and triggers:
 8. **CuratorAgent** – drafts proposed SOP article for escalated cluster; on SME resolve, ingests article into KB (re-index), marks cluster `resolved`, re-answers pending questions in the cluster.
-9. **VerifierAgent** – not per question: runs on `POST /api/gaps/{id}/resolve` and checks the SME answer (6 checks, see below). Its steps are returned in `ResolveResponse.trace` and appended to each re-answered question's `trace`.
+9. **ActionPlannerAgent** – last pipeline step (app/action_planner.py + app/qc.py): builds the `action_plan` (Action Verdict) from the final status, the Drafter's recommended action, the cited SOP text, guardrail reasons and (for gaps) the cluster owner + SLA; then runs the 6 automated QC checks (`qc`).
+10. **VerifierAgent** – not per question: runs on `POST /api/gaps/{id}/resolve` and checks the SME answer (6 checks, see below). Its steps are returned in `ResolveResponse.trace` and appended to each re-answered question's `trace`.
 10. **Orchestrator** – runs pipeline, emits a trace (list of agent steps) and publishes events to the SSE bus.
 
 ## Types (JSON)
@@ -49,8 +50,26 @@ type Question = {
   guardrail: { verdict: "pass"|"block"|"needs_human"; reasons: string[] };
   eval?: { groundedness:number; relevance:number; citation_present:boolean; guardrail_pass:boolean; overall:number };
   gap_cluster_id?: string; trace: AgentStep[];
+  action_plan?: ActionPlan; qc?: QCResult;
   feedback: { helpful_votes: number; unhelpful_votes: number; notes: string[] };   // investigator 👍/👎
 };
+type ActionPlan = {   // the Action Verdict: what the investigator should do next
+  verdict: "warn"|"suspend"|"ban"|"remove_listing"|"escalate"|"investigate"|"hold_no_sop"|"human_review"|"blocked"|"no_action";
+  headline: string;              // mono-caps verb phrase: "WARN SELLER", "SUSPEND — LEAD SIGN-OFF REQUIRED", "ESCALATE TO LEGAL", "HOLD — NO SOP YET", "REQUEST BLOCKED"
+  severity: "low"|"med"|"high"|"critical";
+  steps: string[];               // 3-5 imperative "do this now" steps (directive SOP sentences first)
+  dont: string[];                // 1-2 guard lines
+  rationale: string;             // 1-2 sentences citing SOP ids
+  sop_refs: string[];
+  owner?: {name: string; team: string}; sla_due?: string; interim?: string;   // knowledge gaps (and needs_human with a cluster)
+};
+// Mapping: blocked → blocked; gap → hold_no_sop (+ owner, SLA, interim); needs_human → human_review
+// ("<ACTION> — LEAD SIGN-OFF REQUIRED" for irreversible actions); answered → from recommended_action
+// (warn/remove+warn → warn, remove listing → remove_listing, suspend/lock account → suspend, ban/terminate → ban,
+// escalate → escalate, reinstate → no_action, none → investigate).
+type QCResult = { status: "pass"|"flagged"; checks: {name: string; passed: boolean; detail: string}[] };
+// checks in order: "Grounded" (groundedness ≥ 0.6), "Cited", "Guardrails", "Confidence threshold" (abstained below 0.55),
+// "Human-review rule" (irreversible action < 0.75 routed to a human), "PII redacted". Any failure → "flagged".
 type Owner = { name: string; team: string; backup: string; sla_hours: number; routed_by: string };
 type VerificationCheck = { name: string; passed: boolean; state: "pass"|"fail"|"pending"; detail: string };
 type Verification = {
@@ -75,7 +94,8 @@ type GapCluster = {
   reopened_count: number; article_id?: string; verification?: Verification;
 };
 type KBArticle = { id: string; title: string; category: string; body: string; source: "seed"|"sme_learned"; created_at: string;
-  status: "verified"|"provisional"|"rejected"; owner?: string; quarantined: boolean };
+  status: "verified"|"provisional"|"rejected"; owner?: string; quarantined: boolean;
+  qc_incorrect: number };   // human QC audits that marked an answer citing this SOP incorrect
 type EvalSummary = { total:number; answered_rate:number; avg_confidence:number; avg_groundedness:number; guardrail_block_rate:number; needs_human_rate:number; gap_rate:number; hours_saved:number; by_category: Record<string,number> };
 ```
 
@@ -87,7 +107,11 @@ type EvalSummary = { total:number; answered_rate:number; avg_confidence:number; 
 - `POST /api/gaps/{id}/resolve` body `{answer: string, title?: string, resolved_by?: string}` (default resolver = owner name) → `{cluster: GapCluster, article: KBArticle, reanswered: Question[], trace: AgentStep[]}`. Only for open/escalated/reopened clusters (else 409). Article is created `provisional`, cluster becomes `pending_review`, Verifier runs.
 - `POST /api/gaps/{id}/review` body `{reviewer: string, approve: boolean, note?: string}` → `{cluster, article}`. 400 if reviewer == resolved_by (two-person rule); 409 if cluster not `pending_review` or approving an answer that failed the guardrail scan. Approve → article `verified`, cluster `resolved`. Reject → article `rejected` (removed from retrieval), cluster `reopened` (same owner, fresh SLA), answers that cited it are re-run.
 - `POST /api/questions/{id}/feedback` body `{helpful: boolean, note?: string}` → `Question` (publishes `question_done`, `evals`, and `gap_updated` if the answer cites a learned article).
-- `GET  /api/analysis` → `{summary, top_topics, top_questions, gap_questions, owners, verification, feedback}`:
+- `POST /api/chat` body `{message, session_id?, case_id?}` → `{reply_type: "answer"|"help"|"smalltalk", question?: Question, message, suggestions: string[3], session_id, case_id}`. Greetings / "help" / "what can you do" → help message + 3 sample questions, no pipeline run. Everything else runs the full pipeline (same as POST /api/questions, investigator `"You (Copilot)"`, one case id per session unless `case_id` is given) and returns the Question with `action_plan` + `qc` and 3 contextual follow-ups.
+- `GET  /api/chat/samples` → `{"Enforcement decisions": [...], "Abuse detection": [...], "Which SOP?": [...], "Knowledge-gap demos": [...], "Guardrail demos": [...]}` (4 each).
+- `GET  /api/qc` → human QC audit: `{sample_rate, eligible, sampled, pending, correct, incorrect, accuracy: number|null, by_verdict: {verdict: {correct, incorrect, accuracy}}, auto_flagged, auto_checked, sop_incorrect: {sop_id: n}, queue: QCRow[], reviewed: QCRow[]}`. Systematic sampling: every `QC_SAMPLE_EVERY`-th (default 5 = 20%) fresh answered / needs_human question. `QCRow` = `{id, text, investigator, case_id, created_at, category, status, confidence, citations, answer, action_plan, qc, sampled_at}` (+ `verdict, reviewer, note, reviewed_at` once reviewed).
+- `POST /api/qc/{question_id}` body `{verdict: "correct"|"incorrect", reviewer, note?}` → `{record, summary}`. 404 if not in the queue, 409 if already reviewed. `incorrect` increments `qc_incorrect` on each cited SOP and, for SME-learned SOPs, counts as an unhelpful vote in that gap's post-resolution monitoring. Simulator auto-reviews ~70% of sampled questions (mostly correct).
+- `GET  /api/analysis` → `{summary, top_topics, top_questions, gap_questions, owners, verification, feedback, qc}` (`qc` = the /api/qc summary without queue/reviewed lists):
   - `summary`: `{questions, distinct_questions, gap_questions, open_gaps, overdue_gaps, avg_time_to_resolve_hours, helpful_rate, filled, verified, pct_verified, reopen_rate}`
   - `top_topics[]` (≤10, by count): `{id, label, count, category, answered_rate, gap_rate, avg_confidence, top_sop: {id,title,count}|null, sample_questions[3], is_gap, gap_cluster_id, gap_status, owner: {name,team}|null}` — all non-blocked questions clustered by TF-IDF similarity
   - `top_questions[]` (≤10): `{text, count, category, latest_status, last_asked, answered_rate, gap_rate, avg_confidence, top_sop}`
@@ -103,10 +127,11 @@ type EvalSummary = { total:number; answered_rate:number; avg_confidence:number; 
 - `GET  /api/stream` → Server-Sent Events. Each event: `event: <type>\ndata: <json>\n\n`
   - `question_received` → Question (status processing)
   - `agent_step` → `{question_id, step: AgentStep}`
-  - `question_done` → Question
+  - `question_done` → Question (with `action_plan` + `qc`)
   - `gap_updated` → GapCluster
   - `kb_updated` → KBArticle
   - `evals` → EvalSummary
+  - `qc_updated` → QC summary (no lists) when a question is sampled or reviewed
   - keepalive comment every 15s
 - Simulator also posts feedback on ~35% of answered questions (mostly helpful).
 - Owner routing (`data/owners.json`): keyword overrides (most hits wins) beat category defaults. SLA clock speed: env `DEMO_CLOCK_SPEEDUP` (default 60 → 1 real minute = 1 SLA hour).

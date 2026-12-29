@@ -239,4 +239,5 @@ def build_analysis(store) -> dict:
         "owners": owners,
         "verification": verification,
         "feedback": feedback,
+        "qc": store.qc.summary(store, full=False),
     }

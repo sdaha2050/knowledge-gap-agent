@@ -2,7 +2,7 @@
 
 For every question it:
   1. creates a Blackboard (shared memory the agents read/write - see agents/base.py)
-  2. runs the 8 agents in order, timing each one and appending an AgentStep to
+  2. runs the 9 agents in order (the last, ActionPlanner, writes the Action Verdict + QC), timing each one and appending an AgentStep to
      the question's trace
   3. publishes live events to the SSE bus so the UI can animate the trace
   4. decides the final status (answered / needs_human / gap / blocked)
@@ -107,6 +107,8 @@ class Orchestrator:
         else:
             q.status = "answered"
 
+        if fresh and self.store.qc.maybe_sample(q):  # ~20% human QC audit sample
+            self.bus.publish("qc_updated", self.store.qc.summary(self.store, full=False))
         self.bus.publish("question_done", q)
         if bb.cluster is not None and bb.cluster_changed:
             self.bus.publish("gap_updated", bb.cluster)
@@ -126,7 +128,7 @@ class Orchestrator:
                      case_id="PROBE", created_at=now_iso())
         bb = Blackboard(question=q, raw_text=text, store=store or self.store)
         for agent in self.agents:
-            if agent.name in ("GapDetectorAgent", "CuratorAgent"):
+            if agent.name in ("GapDetectorAgent", "CuratorAgent", "ActionPlannerAgent"):
                 continue
             await agent.run(bb)
         answered = not is_gap_condition(bb) and bb.verdict != "block"
@@ -261,6 +263,20 @@ class Orchestrator:
         self.bus.publish("gap_updated", cluster)
         self.bus.publish("evals", summarize(self.store.questions.values()))
         return cluster, article
+
+    # ------------------------------------------------------ human QC audit
+    def qc_review(self, qid: str, verdict: str, reviewer: str, note: Optional[str] = None) -> dict:
+        res = self.store.qc.review(self.store, qid, verdict, reviewer, note)
+        for cluster in res["changed_clusters"]:
+            self.bus.publish("gap_updated", cluster)
+        if verdict == "incorrect":
+            q = self.store.get_question(qid)
+            for c in (q.citations if q else []):
+                a = self.store.article(c.id)
+                if a is not None:
+                    self.bus.publish("kb_updated", a)
+        self.bus.publish("qc_updated", self.store.qc.summary(self.store, full=False))
+        return res["record"]
 
     async def _rerun(self, questions: List[Question]) -> None:
         for q in questions:

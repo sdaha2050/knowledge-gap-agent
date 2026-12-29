@@ -18,6 +18,25 @@ export type AgentStep = {
 
 export type Citation = { id: string; title: string; score: number };
 
+export type Verdict =
+  | "warn" | "suspend" | "ban" | "remove_listing" | "escalate" | "investigate"
+  | "hold_no_sop" | "human_review" | "blocked" | "no_action";
+export type Severity = "low" | "med" | "high" | "critical";
+export type ActionPlan = {
+  verdict: Verdict;
+  headline: string;
+  severity: Severity;
+  steps: string[];
+  dont: string[];
+  rationale: string;
+  sop_refs: string[];
+  owner?: { name: string; team: string } | null;
+  sla_due?: string | null;
+  interim?: string | null;
+};
+export type QCCheck = { name: string; passed: boolean; detail: string };
+export type QCResult = { status: "pass" | "flagged"; checks: QCCheck[] };
+
 export type QuestionStatus = "answered" | "needs_human" | "gap" | "blocked" | "processing";
 
 export type Question = {
@@ -42,6 +61,8 @@ export type Question = {
   };
   gap_cluster_id?: string;
   trace: AgentStep[];
+  action_plan?: ActionPlan | null;
+  qc?: QCResult | null;
   feedback?: { helpful_votes: number; unhelpful_votes: number; notes?: string[] };
 };
 
@@ -107,6 +128,7 @@ export type KBArticle = {
   status?: "verified" | "provisional" | "rejected";
   owner?: string | null;
   quarantined?: boolean;
+  qc_incorrect?: number;
 };
 
 export type EvalSummary = {
@@ -171,6 +193,33 @@ export type Analysis = {
   owners: OwnerStats[];
   verification: VerificationRow[];
   feedback: FeedbackStats;
+  qc?: QCSummary;
+};
+
+// ---- Copilot chat ----
+export type ChatResponse = {
+  reply_type: "answer" | "help" | "smalltalk";
+  question?: Question | null;
+  message: string;
+  suggestions: string[];
+  session_id?: string | null;
+  case_id?: string | null;
+};
+export type ChatSamples = Record<string, string[]>;
+
+// ---- Human QC audit (GET /api/qc) ----
+export type QCRow = {
+  id: string; text: string; investigator: string; case_id: string; created_at: string; category: string;
+  status: QuestionStatus; confidence?: number | null; citations: Citation[]; answer?: string | null;
+  action_plan?: ActionPlan | null; qc?: QCResult | null; sampled_at: string;
+  verdict?: "correct" | "incorrect"; reviewer?: string; note?: string | null; reviewed_at?: string;
+};
+export type QCSummary = {
+  sample_rate: number; eligible: number; sampled: number; pending: number;
+  correct: number; incorrect: number; accuracy: number | null;
+  by_verdict: Record<string, { correct: number; incorrect: number; accuracy: number }>;
+  auto_flagged: number; auto_checked: number; sop_incorrect: Record<string, number>;
+  queue?: QCRow[]; reviewed?: QCRow[];
 };
 
 export type AgentStepEvent = { question_id: string; step: AgentStep };
@@ -182,6 +231,7 @@ export type StreamEventMap = {
   gap_updated: GapCluster;
   kb_updated: KBArticle;
   evals: EvalSummary;
+  qc_updated: QCSummary;
 };
 export type StreamEventType = keyof StreamEventMap;
 
@@ -192,6 +242,7 @@ export const STREAM_EVENTS: StreamEventType[] = [
   "gap_updated",
   "kb_updated",
   "evals",
+  "qc_updated",
 ];
 
 export const PIPELINE: string[] = [
@@ -203,4 +254,5 @@ export const PIPELINE: string[] = [
   "EvaluatorAgent",
   "GapDetectorAgent",
   "CuratorAgent",
+  "ActionPlannerAgent",
 ];

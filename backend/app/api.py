@@ -12,12 +12,13 @@ from .evals import summarize
 from .llm import llm_enabled
 from .analysis import build_analysis
 from .models import (
-    AskRequest, EvalSummary, FeedbackRequest, GapCluster, KBArticle, Question, ResolveRequest,
+    AskRequest, ChatRequest, ChatResponse, EvalSummary, QCReviewRequest, FeedbackRequest, GapCluster, KBArticle, Question, ResolveRequest,
     ResolveResponse, ReviewRequest, ReviewResponse, SimStartRequest,
 )
 from .orchestrator import ConflictError, ReviewError, orchestrator
 from .simulator import simulator
 from .store import store
+from . import chat as chat_mod
 
 router = APIRouter(prefix="/api")
 KEEPALIVE_SEC = 15
@@ -76,6 +77,34 @@ def question_feedback(question_id: str, req: FeedbackRequest) -> Question:
         return orchestrator.feedback(question_id, req.helpful, req.note)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"question {question_id} not found")
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest) -> ChatResponse:
+    """Copilot: help/smalltalk without the pipeline, otherwise a full pipeline answer + Action Verdict."""
+    return await chat_mod.handle(orchestrator, store, req.message, req.session_id, req.case_id)
+
+
+@router.get("/chat/samples")
+def chat_samples() -> dict:
+    return chat_mod.SAMPLES
+
+
+@router.get("/qc")
+def qc_summary() -> dict:
+    """Human QC audit: ~20% sample of answered / needs-human questions."""
+    return store.qc.summary(store, full=True)
+
+
+@router.post("/qc/{question_id}")
+def qc_review(question_id: str, req: QCReviewRequest) -> dict:
+    try:
+        record = orchestrator.qc_review(question_id, req.verdict, req.reviewer, req.note)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"question {question_id} is not in the QC queue")
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"record": record, "summary": store.qc.summary(store, full=False)}
 
 
 @router.get("/analysis")

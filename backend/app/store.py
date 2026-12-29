@@ -44,6 +44,9 @@ class Store:
         self._gap_seq = 0
         self._learned_seq = 0
         self._probe_seq = 0
+        from .qc import QCAudit  # local import: qc imports models/verification
+        self.qc = QCAudit()       # human QC audit queue (qc.py)
+        self.chat_sessions: Dict[str, str] = {}  # session_id -> case_id (Copilot)
 
     # ---- ids ----
     def next_question_id(self) -> str:

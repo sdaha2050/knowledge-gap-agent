@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+import { CircleCheck, CircleEllipsis, CircleX, RotateCcw, TriangleExclamationPoint } from "lucide-react";
 import type { GapCluster, QuestionStatus, VerificationStatus } from "./types";
 
 export const CATEGORY_LABEL: Record<string, string> = {
@@ -16,7 +18,14 @@ export const STATUS_META: Record<QuestionStatus, { label: string; cls: string }>
   needs_human: { label: "Needs human", cls: "st-human" },
   gap: { label: "Knowledge gap", cls: "st-gap" },
   blocked: { label: "Blocked", cls: "st-blocked" },
-  processing: { label: "Processing…", cls: "st-processing" },
+  processing: { label: "Processing", cls: "st-processing" },
+};
+
+export const fmtClock = (iso?: string | null) => {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  return `${new Date(t).toISOString().slice(11, 16)} UTC`; // same clock as the backend's step text
 };
 
 /** Accepts 0..1 fractions or 0..100 percents. */
@@ -52,15 +61,16 @@ export const AGENT_INFO: Record<string, { label: string; role: string }> = {
   evaluator: { label: "Evaluator", role: "Score groundedness, relevance, citations" },
   gapdetector: { label: "Gap Detector", role: "Low confidence? Cluster recurring gaps" },
   curator: { label: "Curator", role: "Draft SOP for SMEs, learn their answers" },
+  actionplanner: { label: "Action Planner", role: "Action Verdict: steps, don'ts, SOP refs + automated QC" },
   verifier: { label: "Verifier", role: "Checks a filled gap is correct (6 checks)" },
 };
 
-export const VSTATUS: Record<VerificationStatus, { label: string; cls: string; icon: string }> = {
-  verified: { label: "Verified", cls: "vb-verified", icon: "✓" },
-  pending_review: { label: "Pending review", cls: "vb-pending", icon: "…" },
-  at_risk: { label: "At risk", cls: "vb-risk", icon: "!" },
-  failed: { label: "Rejected", cls: "vb-failed", icon: "✗" },
-  reopened: { label: "Reopened", cls: "vb-failed", icon: "↺" },
+export const VSTATUS: Record<VerificationStatus, { label: string; cls: string; icon: LucideIcon }> = {
+  verified: { label: "Verified", cls: "tone-ok", icon: CircleCheck },
+  pending_review: { label: "Pending review", cls: "tone-info", icon: CircleEllipsis },
+  at_risk: { label: "At risk", cls: "tone-warn", icon: TriangleExclamationPoint },
+  failed: { label: "Rejected", cls: "tone-danger", icon: CircleX },
+  reopened: { label: "Reopened", cls: "tone-danger", icon: RotateCcw },
 };
 
 /** SLA chip text for a gap (demo-clock hours). */

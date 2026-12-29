@@ -16,7 +16,9 @@ flowchart LR
         GapsUI["Gap clusters + SME console"]
         KBUI["Knowledge base"]
         EvalUI["Evals dashboard"]
-        AnUI["Analysis tab<br/>(topics, gaps, owners, verification)"]
+        AnUI["Analysis tab<br/>(topics, gaps, owners, verification, QC audit)"]
+        CopUI["Copilot chat<br/>(Action Verdict)"]
+        ArchUI["Architecture & Goal tab"]
     end
 
     Sim["Simulator<br/>(fake investigator questions)"]
@@ -24,6 +26,8 @@ flowchart LR
     subgraph API["FastAPI service"]
         REST["REST /api/*"]
         SSE["SSE /api/stream<br/>(event bus)"]
+        CHAT["POST /api/chat<br/>(help / answer)"]
+        QCAPI["/api/qc<br/>(QC audit)"]
     end
 
     subgraph Agents["Multi-agent pipeline"]
@@ -36,7 +40,8 @@ flowchart LR
         A6["6 Evaluator"]
         A7["7 Gap Detector"]
         A8["8 Curator"]
-        A9["9 Verifier<br/>(on resolve)"]
+        AP["9 Action Planner<br/>(Action Verdict + QC)"]
+        A9["Verifier<br/>(on resolve)"]
         BB[("Shared blackboard<br/>(question context + trace)")]
     end
 
@@ -57,6 +62,10 @@ flowchart LR
     REST --> Orch
     Orch --> A1 --> A2 --> A3 --> A4 --> A5 --> A6 --> A7
     A7 -- "cluster >= 3" --> A8
+    A8 --> AP
+    CopUI -- "message" --> CHAT --> Orch
+    AP -- "~20% sample" --> QCAPI
+    QCAPI -- "incorrect → SOP counter + monitoring" --> GAP
     A1 & A2 & A3 & A4 & A5 & A6 & A7 & A8 <--> BB
     Orch -- publish --> SSE
     A3 <--> IDX
@@ -104,6 +113,7 @@ sequenceDiagram
     participant Ev as Evaluator
     participant Gd as Gap Detector
     participant Cu as Curator
+    participant AP as Action Planner
     participant Bus as SSE bus
 
     Inv->>UI: "Warn vs suspend for first-time counterfeit listing?"
@@ -144,6 +154,10 @@ sequenceDiagram
     else answered
         Gd-->>O: no gap
     end
+    O->>AP: build Action Verdict + run 6 QC checks
+    AP-->>O: action_plan (e.g. REMOVE LISTING + WARN SELLER), qc PASS
+    O-->>Bus: agent_step(ActionPlanner)
+    O-->>Bus: qc_updated (if sampled for human QC)
     O-->>Bus: question_done
     Bus-->>UI: stream events (trace animates live)
 ```
@@ -177,8 +191,8 @@ flowchart TD
     PEER -- reject --> REJ["Article withdrawn from retrieval<br/>gap reopened, fresh SLA"]
     REJ --> SME
     OK --> AUTO["Future similar questions<br/>auto-answered"]
-    AUTO --> MON["Monitoring: later matching questions<br/>+ investigator 👍/👎"]
-    MON -- "≥2 new gaps, or ≥2 👎 (≥40% of votes)" --> REOPEN["Auto-reopen gap"]
+    AUTO --> MON["Monitoring: later matching questions<br/>+ investigator feedback + QC audits"]
+    MON -- "≥2 new gaps, or ≥2 unhelpful (≥40% of votes)" --> REOPEN["Auto-reopen gap"]
     REOPEN --> SME
     AUTO -.-> Q
 ```
@@ -197,7 +211,8 @@ flowchart TD
 | 6 | **EvaluatorAgent** | Online eval of every answer | Draft, citations, guardrail verdict | groundedness, relevance, citation_present, guardrail_pass, overall | Feeds the eval store and the `evals` SSE event. The offline golden set runs in CI. |
 | 7 | **GapDetectorAgent** | Find and cluster knowledge gaps | Confidence, verdict, question vector | Gap cluster id; escalation when count ≥ 3 | Gap rate, needs-human rate, and est. hours saved metrics |
 | 8 | **CuratorAgent** | Draft an SOP for escalated clusters and ingest SME answers | Escalated cluster, SME answer | Proposed SOP, new KB article, re-answered questions | Human in the loop: nothing is added to the KB without SME approval |
-| 9 | **VerifierAgent** | Check that a filled gap is correct (runs on `POST /api/gaps/{id}/resolve`, not per question) | SME answer, new provisional article, cluster's waiting questions | `verification` {status, score, checks[]} on the cluster; Verifier steps in the resolve trace and on re-answered questions | Guardrail scan, policy conflict check, re-answer test, held-out paraphrase probes (dry-run, no side effects), two-person peer review (`POST /api/gaps/{id}/review`), post-resolution monitoring + feedback |
+| 9 | **ActionPlannerAgent** | Turn the result into the Action Verdict and run automated QC (`app/action_planner.py`, `app/qc.py`) | Final status, recommended action, cited SOP text, guardrail reasons, gap cluster owner + SLA | `action_plan` {verdict, headline, severity, steps, dont, rationale, sop_refs, owner?, sla_due?, interim?}, `qc` {status, checks[6]} | QC: grounded ≥ 0.6, cited, guardrails enforced, confidence threshold, human-review rule, PII redacted. Orchestrator samples ~20% into the human QC queue. |
+| + | **VerifierAgent** | Check that a filled gap is correct (runs on `POST /api/gaps/{id}/resolve`, not per question) | SME answer, new provisional article, cluster's waiting questions | `verification` {status, score, checks[]} on the cluster; Verifier steps in the resolve trace and on re-answered questions | Guardrail scan, policy conflict check, re-answer test, held-out paraphrase probes (dry-run, no side effects), two-person peer review (`POST /api/gaps/{id}/review`), post-resolution monitoring + feedback |
 | - | **Orchestrator** | Run the pipeline, time each step, publish events | Question | Final `Question` with full `trace` | Catches errors from any agent and marks that step `warn`/`blocked` |
 
 ## 5. Guardrails (defense in depth)
@@ -216,9 +231,16 @@ flowchart TD
 - `app/verification.py`: the six checks, scoring and monitoring/reopen logic used by the VerifierAgent.
 - `app/analysis.py` → `GET /api/analysis`: top topics (TF-IDF clustering of all questions), top exact questions, gap questions, owner scorecards, verification cards and feedback. The UI refetches it (throttled to one request per 3 s) on `question_done`, `gap_updated` and `kb_updated` events.
 
+## 5b. Copilot, Action Verdict & QC
+
+- `app/chat.py` → `POST /api/chat`: regex intent (help / smalltalk / answer). Help and smalltalk never run the pipeline. Answers call `Orchestrator.ask(..., investigator="You (Copilot)")`, so they appear in the live feed and stream `agent_step` events that the Copilot uses to animate the agents working. One case id per `session_id`.
+- `app/action_planner.py`: deterministic verdict mapping (blocked → `REQUEST BLOCKED`; gap → `HOLD — NO SOP YET` with owner, SLA and interim guidance; needs_human → `<ACTION> — LEAD SIGN-OFF REQUIRED`; answered → from the Drafter's recommended action). Steps are the most question-relevant directive sentences of the cited SOP, then per-verdict templates and a case-log step.
+- `app/qc.py`: 6 automated checks per answer and the `QCAudit` queue on the store (systematic every-5th sampling, `GET/POST /api/qc`). An incorrect audit increments `KBArticle.qc_incorrect` and calls `verification.record_feedback(..., helpful=False)` so learned SOPs are monitored. `qc_updated` SSE events keep the Analysis tab live.
+
 ## 6. Evals
 
 - **Online (every answer):** groundedness (share of answer terms covered by the cited articles), relevance (retrieval score), citation present, guardrail pass, and an overall weighted score. These are combined into `EvalSummary` and streamed live.
+- **Automated QC (every answer)** and a **human QC audit** (~20% sample) — see §5b.
 - **Offline (CI):** `python -m app.evals_runner` runs a golden set of labelled questions (expected category, expected citation, expected guardrail verdict) with `AGENT_DELAY_MS=0`. The run fails if accuracy drops below threshold.
 
 ## 7. Deployment
